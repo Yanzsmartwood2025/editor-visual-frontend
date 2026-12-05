@@ -6,10 +6,11 @@ import {
   createR2PresignedPutUrl,
   ensureNaylaR2UploadCors,
 } from '../../../lib/r2';
+import { MAX_NAYLA_PHOTO_BYTES, photoContentType } from '../../../lib/photoUpload';
 import { resolveOwnedWorkspaceScope } from '../../../lib/workspaceStore';
 
 const schema = z.object({
-  mediaId: z.string().regex(/^[a-zA-Z0-9-]+$/),
+  mediaId: z.string().max(128).regex(/^[a-zA-Z0-9-]+$/),
   extension: z.string().regex(/^[a-z0-9]{1,10}$/),
   contentType: z.string().min(1).max(120),
   size: z.number().int().positive().max(5 * 1024 * 1024 * 1024),
@@ -50,6 +51,7 @@ const detectMediaKind = ({
 };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Usa POST.' });
   }
@@ -60,8 +62,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (!parsed.success) {
       return res.status(400).json({
-        error: parsed.error.issues?.[0]?.message || 'Datos de subida inválidos.',
+        error: 'Datos de subida inválidos.',
       });
+    }
+
+    const { mediaId, extension, contentType: declaredType, kind, size } = parsed.data;
+    const contentType = kind === 'foto' ? photoContentType(extension, declaredType) : declaredType;
+    if (!contentType || (kind !== 'foto' && detectMediaKind({ contentType, extension }) !== kind)) {
+      return res.status(415).json({ error: 'Tipo de archivo no soportado.' });
+    }
+    if (kind === 'foto' && size > MAX_NAYLA_PHOTO_BYTES) {
+      return res.status(413).json({ error: 'La foto excede el máximo permitido.' });
     }
 
     const scope = await resolveOwnedWorkspaceScope({
@@ -69,20 +80,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       projectId: parsed.data.projectId,
       threadId: parsed.data.threadId,
     });
-
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
     await ensureNaylaR2UploadCors(origin);
-
-    const { mediaId, extension, contentType, kind } = parsed.data;
-    const detectedKind = detectMediaKind({ contentType, extension });
-    if (!detectedKind) {
-      return res.status(415).json({ error: 'Tipo de archivo no soportado.' });
-    }
-    if (detectedKind !== kind) {
-      return res.status(400).json({
-        error: `El archivo corresponde a ${detectedKind}, no a ${kind}.`,
-      });
-    }
 
     const threadSegment = scope.threadId ? `threads/${scope.threadId}` : 'shared';
     const key =
@@ -115,6 +114,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ? 403
           : 500;
 
-    return res.status(status).json({ error: message });
+    if (status === 500) console.error('Nayla presign falló.');
+    return res.status(status).json({
+      error: status === 401 ? 'Sesión no válida.' : status === 403 ? 'Espacio no disponible.' : 'No se pudo autorizar la subida.',
+    });
   }
 }

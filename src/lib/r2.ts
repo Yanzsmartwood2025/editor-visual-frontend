@@ -1,6 +1,7 @@
 import { createHmac, createHash } from 'crypto';
 import {
   DeleteObjectCommand,
+  GetObjectCommand,
   GetBucketCorsCommand,
   HeadObjectCommand,
   PutBucketCorsCommand,
@@ -338,4 +339,35 @@ export async function headR2Object(key: string) {
     contentLength: result.ContentLength,
     etag: result.ETag,
   };
+}
+
+// Read only a short prefix and tie it to the version validated by HEAD.
+export async function readR2ObjectPrefix(key: string, bytes: number, etag: string) {
+  validateKey(key);
+  if (!Number.isInteger(bytes) || bytes <= 0 || bytes > 4096 || !etag) {
+    throw new Error('Lectura de cabecera R2 inválida.');
+  }
+  const { s3, config } = await client();
+  const { Body, ContentLength } = await s3.send(new GetObjectCommand({
+    Bucket: config.bucket,
+    Key: key,
+    Range: `bytes=0-${bytes - 1}`,
+    IfMatch: etag,
+  }));
+  if (!Body) throw new Error('No se encontró el contenido esperado.');
+  const stream = Body as NodeJS.ReadableStream & { destroy?: () => void };
+  const chunks: Buffer[] = [];
+  let received = 0;
+  try {
+    if (ContentLength !== bytes) throw new Error('Tamaño de cabecera R2 inesperado.');
+    for await (const chunk of stream) {
+      received += Buffer.byteLength(chunk);
+      if (received > bytes) throw new Error('Tamaño de cabecera R2 inesperado.');
+      chunks.push(Buffer.from(chunk));
+    }
+    if (received !== bytes) throw new Error('Cabecera R2 incompleta.');
+    return Buffer.concat(chunks, received);
+  } finally {
+    stream.destroy?.();
+  }
 }

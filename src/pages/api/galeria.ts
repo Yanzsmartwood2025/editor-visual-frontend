@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireFirebaseUser } from '../../lib/firebaseAdmin';
-import { createR2PresignedGetUrl, createR2StorageUrl, deleteR2Object } from '../../lib/r2';
+import { createR2PresignedGetUrl, createR2StorageUrl, deleteR2Object, headR2Object, readR2ObjectPrefix } from '../../lib/r2';
+import { MAX_NAYLA_PHOTO_BYTES, MAX_NAYLA_PHOTO_HEADER_BYTES, matchesPhotoHeader, photoContentType } from '../../lib/photoUpload';
 import {
   getWorkspaceSupabaseAdmin,
   resolveOwnedWorkspaceScope,
@@ -33,7 +34,18 @@ const hydratePrivateUrl = (item: Record<string, any>) => {
   };
 };
 
+// Only the current hand-uploaded media paths are covered; server-generated and legacy paths keep their existing contract.
+const scopedUploadPath = /^projects\/[0-9a-f-]{36}\/(?:shared|threads\/[0-9a-f-]{36})\/(foto|video|audio|modelo3d|documento)\/([a-z0-9-]{1,128})\.([a-z0-9]{1,10})$/i;
+const storageHttpStatus = (error: unknown) => {
+  if (error && typeof error === 'object' && '$metadata' in error) {
+    const metadata = error.$metadata;
+    if (metadata && typeof metadata === 'object' && 'httpStatusCode' in metadata) return metadata.httpStatusCode;
+  }
+  return undefined;
+};
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
     const user = await requireFirebaseUser(req);
     const supabase = getWorkspaceSupabaseAdmin();
@@ -124,6 +136,45 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         };
       });
 
+      const ownerPrefix = `${user.uid}/`;
+      const threadSegment = scope.threadId ? `threads/${scope.threadId}` : 'shared';
+      const photoPrefix = `${ownerPrefix}projects/${scope.projectId}/${threadSegment}/foto/`;
+      const directPhotos = [];
+      for (const row of rows) {
+        const key = row.r2_key;
+        if (!key) continue;
+        const scoped = scopedUploadPath.exec(key.slice(ownerPrefix.length));
+        if (!scoped || (scoped[1] !== 'foto' && row.tipo !== 'foto')) continue;
+        if (scoped[1] !== 'foto' || row.tipo !== 'foto' || !key.startsWith(photoPrefix)) {
+          return res.status(403).json({ error: 'La foto no pertenece a este espacio.' });
+        }
+        directPhotos.push({ row, key, extension: scoped[3] });
+      }
+      if (directPhotos.length > 64) {
+        return res.status(400).json({ error: 'Registra hasta 64 fotos por lote.' });
+      }
+      // Small batches bound concurrent storage requests; never read the whole object here.
+      for (let i = 0; i < directPhotos.length; i += 4) {
+        const verified = await Promise.all(directPhotos.slice(i, i + 4).map(async ({ row, key, extension }) => {
+          try {
+            const { contentType, contentLength, etag } = await headR2Object(key);
+            const mime = contentType && photoContentType(extension, contentType);
+            if (!mime || !etag || typeof contentLength !== 'number' ||
+                !Number.isSafeInteger(contentLength) || contentLength <= 0 || contentLength > MAX_NAYLA_PHOTO_BYTES) return false;
+            const prefix = await readR2ObjectPrefix(key, Math.min(contentLength, MAX_NAYLA_PHOTO_HEADER_BYTES), etag);
+            if (!matchesPhotoHeader(prefix, mime)) return false;
+            row.metadata = { ...row.metadata, fileSize: contentLength, mimeType: mime };
+            return true;
+          } catch (error: unknown) {
+            if ([404, 412].includes(Number(storageHttpStatus(error)))) return false;
+            throw error;
+          }
+        }));
+        if (verified.some(result => !result)) {
+          return res.status(422).json({ error: 'No se pudo verificar el formato, tamaño o disponibilidad de la foto.' });
+        }
+      }
+
       const { data, error } = await supabase
         .from('galeria_multimedia')
         .insert(rows)
@@ -204,7 +255,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       : message.includes('no pertenece') || message.includes('no existe')
         ? 403
         : 500;
-    console.error('Error en /api/galeria:', error);
-    return res.status(status).json({ error: message });
+    if (status === 500) console.error('Error en /api/galeria.');
+    return res.status(status).json({
+      error: status === 401 ? 'Sesión no válida.' : status === 403 ? 'Espacio no disponible.' : 'No se pudo completar la operación de galería.',
+    });
   }
 }
