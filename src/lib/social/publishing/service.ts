@@ -12,6 +12,8 @@ import {
   updateSocialTarget,
 } from '../store';
 
+import { uniquePublicationIds, verifyPublicationDestinations } from './destinations';
+
 const providerPostId = (value: any) =>
   value?.platformPostId || value?.post_id || value?.video_id || value?.publish_id || value?.id || null;
 
@@ -45,12 +47,11 @@ export const publishSocialVideo = async ({
   programId?: string | null;
 }) => {
   const media = await getOwnedPublishMedia({ userId, projectId, mediaId });
-  const profile = await ensureSocialProfile(userId, projectId);
   const accounts = await Promise.all(
-    accountIds.map((accountId) => getSocialAccountForUser({ userId, projectId, accountId }))
+    uniquePublicationIds(accountIds).map((accountId) => getSocialAccountForUser({ userId, projectId, accountId }))
   );
-  const activeAccounts = accounts.filter((account) => account.status === 'connected');
-  if (!activeAccounts.length) throw new Error('No hay destinos conectados para publicar.');
+  const activeAccounts = verifyPublicationDestinations(accounts);
+  const profile = await ensureSocialProfile(userId, projectId);
 
   const firstVariant = activeAccounts
     .map((account) => variants?.[account.platform as SocialPlatform])

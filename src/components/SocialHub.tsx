@@ -4,6 +4,7 @@ import { firebaseHeaders } from '../lib/apiClient';
 import { SOCIAL_NETWORKS } from '../lib/social/types';
 import { cleanNaylaChatText } from '../lib/naylaText';
 import { uploadMediaFilesToBodega } from '../lib/mediaUpload';
+import MetricoolHandoff from './MetricoolHandoff';
 import GlobalSocialInbox from './GlobalSocialInbox';
 
 type ResultMedia = {
@@ -370,6 +371,7 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
   const [naylaPlusOpen, setNaylaPlusOpen] = useState(false);
   const [socialUploads, setSocialUploads] = useState<ResultMedia[]>([]);
   const [socialUploadPercent, setSocialUploadPercent] = useState(0);
+  const directPublishInFlight = useRef(false);
   const socialUploadInputRef = useRef<HTMLInputElement | null>(null);
   const socialChatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -432,21 +434,23 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
     }
   };
 
-  const syncGoogleProgram = async () => {
+  const syncGoogleProgram = async (summarize = false) => {
     if (!projectId) return;
     setBusy('google-sync');
     setNotice('');
     try {
       const payload = await api('/api/social/knowledge/google/sync', {
         method: 'POST',
-        body: JSON.stringify({ projectId, generateCopies: true }),
+        body: JSON.stringify({ projectId, summarize, generateCopies: summarize }),
       });
       await loadGoogleKnowledge();
       const program = payload?.program;
       setNotice(
-        program?.program_name
-          ? `Programa actualizado: ${program.program_name}.`
-          : 'Programa actualizado desde Google.'
+        !summarize && payload?.received
+          ? 'Documento recibido y guardado. No se usó IA ni se publicó nada.'
+          : program?.program_name
+            ? `Programa actualizado: ${program.program_name}.`
+            : 'Programa actualizado desde Google.'
       );
       return payload;
     } catch (error) {
@@ -491,7 +495,7 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
     try {
       const token = await api(`/api/social/knowledge/google/token?projectId=${encodeURIComponent(projectId)}`);
       if (token.scopeMode === 'readonly') {
-        await syncGoogleProgram();
+        await syncGoogleProgram(false);
         return;
       }
       if (!token.pickerApiKey) {
@@ -520,7 +524,7 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
               method: 'POST',
               body: JSON.stringify({ projectId, fileIds }),
             });
-            await syncGoogleProgram();
+            await syncGoogleProgram(false);
           } catch (error) {
             setNotice(error instanceof Error ? error.message : 'No se pudieron guardar los documentos.');
           } finally {
@@ -853,10 +857,12 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
   };
 
   const publish = async () => {
+    if (directPublishInFlight.current) return;
     if (!projectId || !selectedResult || !selectedAccounts.length) {
       setNotice('Selecciona un resultado y al menos una cuenta.');
       return;
     }
+    directPublishInFlight.current = true;
     setBusy('publish');
     setNotice('');
     setPublishFeedback(null);
@@ -901,6 +907,7 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
       setPublishFeedback({ tone: 'error', message: `✕ ${message}` });
       setNotice(message);
     } finally {
+      directPublishInFlight.current = false;
       setBusy('');
     }
   };
@@ -1603,7 +1610,13 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
           />
           <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Título" style={{ background: '#0b0b0b', color: '#eee', border: '1px solid #272727', borderRadius: 9, padding: 8, fontSize: 10 }} />
           <textarea value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="Descripción / caption" rows={4} style={{ resize: 'vertical', background: '#0b0b0b', color: '#eee', border: '1px solid #272727', borderRadius: 9, padding: 8, fontSize: 10, lineHeight: 1.45 }} />
-          <div style={{ fontSize: 9, color: '#777' }}>DESTINOS</div>
+          <MetricoolHandoff
+            session={session}
+            media={availableResults.find((item) => item.id === selectedResult)}
+            title={title}
+            caption={caption}
+          />
+          <div style={{ fontSize: 9, color: '#aaa', fontWeight: 800 }}>PUBLICACIÓN DIRECTA · DESTINOS DEL EDITOR</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {accounts.filter((a: any) => a.status === 'connected').map((account: any) => {
               const checked = selectedAccounts.includes(account.id);
@@ -1617,7 +1630,7 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
               );
             })}
           </div>
-          <button disabled={busy === 'publish'} onClick={() => void publish()} style={{ ...tinyButton(true), width: '100%', padding: 10 }}>
+          <button disabled={Boolean(busy) || !selectedResult || !selectedAccounts.length} onClick={() => void publish()} style={{ ...tinyButton(true), width: '100%', padding: 10 }}>
             {busy === 'publish' ? 'PUBLICANDO…' : `PUBLICAR EN ${selectedAccounts.length || 0} DESTINO${selectedAccounts.length === 1 ? '' : 'S'}`}
           </button>
         </div>
@@ -2100,7 +2113,13 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
                       disabled={busy.startsWith('google-')}
                       onClick={() => {
                         setNaylaPlusOpen(false);
-                        if (googleKnowledge?.connected) void chooseGoogleSources();
+                        if (googleKnowledge?.connected) {
+                          if (googleKnowledge.scopeMode !== 'readonly' && googleKnowledge.pickerConfigured === false) {
+                            setNotice('Google Drive está conectado, pero falta configurar el selector de documentos.');
+                            return;
+                          }
+                          void chooseGoogleSources();
+                        }
                         else void connectGoogleKnowledge();
                       }}
                       style={{ ...tinyButton(Boolean(googleKnowledge?.connected)), width: '100%', textAlign: 'left', padding: '10px 11px', fontSize: 10, marginTop: 5 }}
@@ -2287,7 +2306,8 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 7 }}>
                           <button
                             type="button"
-                            disabled={busy.startsWith('google-')}
+                            disabled={busy.startsWith('google-') ||
+                              (googleKnowledge.scopeMode !== 'readonly' && googleKnowledge.pickerConfigured === false)}
                             onClick={() => void chooseGoogleSources()}
                             style={{ ...tinyButton(false), minHeight: 42, fontSize: 9.5 }}
                           >
@@ -2296,12 +2316,23 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
                           <button
                             type="button"
                             disabled={busy.startsWith('google-')}
-                            onClick={() => void syncGoogleProgram()}
+                            onClick={() => void syncGoogleProgram(false)}
                             style={{ ...tinyButton(true), minHeight: 42, fontSize: 9.5 }}
                           >
-                            {busy === 'google-sync' ? 'REVISANDO…' : 'REVISAR AHORA'}
+                            {busy === 'google-sync' ? 'REVISANDO…' : 'COMPROBAR SIN IA'}
                           </button>
                         </div>
+                        {googleKnowledge.scopeMode !== 'readonly' && googleKnowledge.pickerConfigured === false && (
+                          <p style={{ color: '#c4b395', fontSize: 10 }}>Falta configurar el selector. Aún puedes revisar los documentos ya autorizados.</p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy.startsWith('google-')}
+                          onClick={() => void syncGoogleProgram(true)}
+                          style={{ ...tinyButton(false), minHeight: 40 }}
+                        >
+                          GENERAR RESUMEN Y TEXTOS CON IA
+                        </button>
                       </>
                     ) : (
                       <button

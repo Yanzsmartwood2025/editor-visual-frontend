@@ -136,10 +136,12 @@ export const syncLatestProgramFromGoogle = async ({
   userId,
   projectId,
   query,
+  summarize = true,
 }: {
   userId: string;
   projectId: string;
   query?: string;
+  summarize?: boolean;
 }) => {
   const connection = await getKnowledgeConnection({ userId, projectId });
   if (!connection || connection.status !== 'connected') {
@@ -159,6 +161,7 @@ export const syncLatestProgramFromGoogle = async ({
   }
 
   const text = await exportGoogleDriveText({ accessToken, file });
+  if (!text.trim()) throw new Error('El documento no tiene texto legible.');
   const fingerprint = contentFingerprint(text);
   const sourceItem = await upsertKnowledgeSourceItem({
     connectionId: connection.id,
@@ -190,8 +193,8 @@ export const syncLatestProgramFromGoogle = async ({
     .maybeSingle();
   if (existingError) throw existingError;
 
-  let program = existing;
-  if (!program) {
+  let program = existing ?? null;
+  if (!program && summarize) {
     const extracted = await summarizeProgramText({
       text,
       fileName: file.name,
@@ -207,31 +210,36 @@ export const syncLatestProgramFromGoogle = async ({
     });
   }
 
-  await Promise.all([
-    supabase
-      .from('social_source_items')
-      .update({
-        content_fingerprint: fingerprint,
-        last_synced_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', sourceItem.id),
-    upsertKnowledgeConnection({
-      userId,
-      projectId,
-      patch: {
-        status: 'connected',
-        last_sync_at: new Date().toISOString(),
-        last_error: null,
-      },
-    }),
-  ]);
+  const receivedAt = new Date().toISOString();
+  const { error: receiptError } = await supabase
+    .from('social_source_items')
+    .update({
+      content_fingerprint: fingerprint,
+      last_synced_at: receivedAt,
+      updated_at: receivedAt,
+    })
+    .eq('id', sourceItem.id)
+    .eq('user_id', userId)
+    .eq('project_id', projectId);
+  if (receiptError) throw receiptError;
+
+  await upsertKnowledgeConnection({
+    userId,
+    projectId,
+    patch: {
+      status: 'connected',
+      last_sync_at: receivedAt,
+      last_error: null,
+    },
+  });
 
   return {
     connected: true as const,
     found: true as const,
+    received: true as const,
     program,
-    source: sourceItem,
+    source: { ...sourceItem, last_synced_at: receivedAt },
+    summaryStatus: existing ? 'reused' as const : program ? 'generated' as const : 'skipped' as const,
     reusedSummary: Boolean(existing),
   };
 };

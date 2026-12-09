@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireSocialUser } from '../../../../../lib/social/http';
 import {
   googleDriveConfigured,
+  googleDrivePickerConfigured,
   googleDriveScopeMode,
 } from '../../../../../lib/social/knowledge/googleDrive';
 import {
@@ -28,6 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     return res.status(200).json({
       configured: googleDriveConfigured(),
+      pickerConfigured: googleDrivePickerConfigured(),
       scopeMode: googleDriveScopeMode(),
       connected: connection?.status === 'connected',
       status: connection?.status || 'disconnected',

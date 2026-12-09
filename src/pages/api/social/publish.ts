@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { requireSocialUser } from '../../../lib/social/http';
 import { publishSocialVideo } from '../../../lib/social/publishing/service';
 
+import { PublicationSelectionError } from '../../../lib/social/publishing/destinations';
+
 const schema = z.object({
   projectId: z.string().uuid(),
   mediaId: z.string().uuid(),
@@ -37,7 +39,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     return res.status(200).json(result);
   } catch (error) {
-    return res.status(500).json({
+    return res.status(error instanceof PublicationSelectionError ? 409 : 500).json({
       error: error instanceof Error ? error.message : 'No se pudo publicar.',
     });
   }

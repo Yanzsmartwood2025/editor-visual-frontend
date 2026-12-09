@@ -19,6 +19,16 @@ export const googleDriveConfigured = () =>
     process.env.NAYLA_CONNECTOR_ENCRYPTION_KEY?.trim()
   );
 
+export const googleDrivePickerSettings = () => ({
+  pickerApiKey: process.env.GOOGLE_DRIVE_PICKER_API_KEY?.trim() || null,
+  pickerAppId: process.env.GOOGLE_DRIVE_APP_ID?.trim() || null,
+});
+
+export const googleDrivePickerConfigured = () => {
+  const { pickerApiKey, pickerAppId } = googleDrivePickerSettings();
+  return googleDriveConfigured() && Boolean(pickerApiKey && pickerAppId);
+};
+
 const clientId = () => {
   const value = process.env.GOOGLE_DRIVE_CLIENT_ID?.trim();
   if (!value) throw new Error('Google Drive todavía no está configurado en Nayla.');
@@ -217,3 +227,9 @@ export const exportGoogleDriveText = async ({
 
 export const googleDriveFileVersion = (file: GoogleDriveFile) =>
   String(file.version || file.md5Checksum || file.modifiedTime || 'unknown');
+
+/** A refresh grant belongs to Google's stable subject, never to a display email. */
+export function canReuseGoogleDriveGrant(existingSubject: unknown, incomingSubject: unknown): boolean {
+  return typeof incomingSubject === 'string' && Boolean(incomingSubject.trim()) &&
+    typeof existingSubject === 'string' && existingSubject === incomingSubject;
+}

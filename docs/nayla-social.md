@@ -70,3 +70,9 @@ REDES exposes five own-brand views: Inicio, Publicar, Inbox, Datos and IA. Users
 Upload-Post verification uses HMAC-SHA256 over `<timestamp>.<raw body>`. Zernio uses HMAC-SHA256 over the raw body. Both routes reject invalid signatures before persisting events.
 
 > Nota operativa: las credenciales sociales se leen desde Vercel y requieren un despliegue nuevo después de cualquier cambio de variables de entorno.
+
+## Metricool y confirmación de recepción
+
+`REDES → Publicar → Preparar para Metricool` permite descargar el resultado de la Bóveda y copiar título y descripción por separado. Abrir Metricool solo abre su web: no transfiere datos, no requiere conectar otro proveedor y no crea publicaciones ni programaciones por sí solo. Confirma la marca, los destinos, la visibilidad y la zona horaria en el planificador. El envío directo existente sigue usando Ruta A/B, no Metricool.
+
+En Fuentes, `COMPROBAR SIN IA` lee la fuente de Google Drive autorizada y guarda la recepción. No crea textos ni modifica el último resumen. `GENERAR RESUMEN Y TEXTOS CON IA` es una acción distinta y no publica. La cuenta de Google Drive identifica y autoriza documentos; no concede acceso a Gmail.
