@@ -11,6 +11,7 @@ import type { SocialPlatform } from '../../../../../lib/social/types';
 const schema = z.object({
   projectId: z.string().uuid(),
   query: z.string().trim().max(200).optional(),
+  summarize: z.boolean().optional().default(true),
   generateCopies: z.boolean().optional().default(true),
   languages: z.array(z.string().trim().min(2).max(12)).max(3).optional().default(['es']),
 });
@@ -30,6 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       userId: user.uid,
       projectId: parsed.data.projectId,
       query: parsed.data.query,
+      summarize: parsed.data.summarize,
     });
 
     if (!sync.connected) {
@@ -49,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     let packages: any[] = [];
-    if (parsed.data.generateCopies) {
+    if (parsed.data.summarize && parsed.data.generateCopies) {
       const supabase = getWorkspaceSupabaseAdmin();
       const { data: accounts, error } = await supabase
         .from('social_accounts')
@@ -76,6 +78,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     return res.status(200).json({
       program: sync.program,
+      received: sync.received,
+      summaryStatus: sync.summaryStatus,
       source: sync.source,
       reusedSummary: sync.reusedSummary,
       packages,
