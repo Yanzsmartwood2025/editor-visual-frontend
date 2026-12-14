@@ -1,6 +1,6 @@
 import { inspectVastVideoOffer } from './vastVideoPreflight';
-import { matchesVastVideoQuote, openVastVideoQuote, vastVideoQuoteScope } from './vastVideoQuote';
-import { isGpuVideoRecipe } from './videoContract';
+import { createVastVideoQuote, matchesVastVideoQuote, openVastVideoQuote, vastVideoQuoteScope } from './vastVideoQuote';
+import { GPU_VIDEO_RECIPE, isGpuVideoRecipe, validateGpuVideoInput } from './videoContract';
 import { newVideoSession, getVideoSession, updateVideoSession, VIDEO_IDLE_MS, canContinueVideo } from './videoSession';
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -16,6 +16,7 @@ import {
   listExpiredGpuJobs,
   updateGpuJob,
   updateGpuJobIfStatus,
+  usedBudgetPilotEstimateUsd,
   type GpuJobRow,
 } from './jobStore';
 import {
@@ -30,8 +31,11 @@ import {
   createVastInstance,
   destroyVastInstance,
   getVastInstance,
+  findVastInstancesByExactLabel,
   getVastAccountSummary,
   type VastOffer,
+  searchVastOffers,
+  supportsVastWorker,
 } from './vastApi';
 import {
   sanitizeNaylaPublicText,
@@ -353,6 +357,23 @@ export const cleanupExpiredComputeJobs = async () => {
   let failed = 0;
 
   for (let job of expired) {
+    if (!hasComputeInstance(job) && job.provider === 'vast' && job.metadata?.pilotAllocationUnknown) {
+      try {
+        const matches = await findVastInstancesByExactLabel(String(job.metadata.pilotProviderLabel));
+        if (matches.length === 1) {
+          job = await updateGpuJob(job.id, { instance_id: matches[0], status: 'cleanup_pending',
+            metadata: { ...job.metadata, terminalStatus: 'failed', pilotAllocationUnknown: false } });
+        } else {
+          // Do not infer non-allocation from an empty or ambiguous listing.
+          // Keep the pilot locked for another automatic/account-level audit.
+          failed += 1;
+          continue;
+        }
+      } catch {
+        failed += 1;
+        continue;
+      }
+    }
     if (!hasComputeInstance(job)) continue;
     const previousStatus = job.status;
     const session = getVideoSession(job);
@@ -405,13 +426,101 @@ export const cleanupExpiredComputeJobs = async () => {
 // Backward-compatible export for the existing cron route while callers migrate.
 export const cleanupExpiredVastJobs = cleanupExpiredComputeJobs;
 
-export const startVastGpuJob = async ({
+type BudgetPilot = { jobId: string; reservedEstimateUsd: number };
+
+function budgetPilotJobId(userId: string, pilotId: string) {
+  const bytes = createHash('sha256').update(JSON.stringify(['nayla-video-budget-pilot-v1', userId, pilotId]))
+    .digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function pilotTransferEstimateUsd(offer: VastOffer) {
+  const rate = (perGb: unknown, perTb: unknown) => {
+    const values = [perGb, perTb == null ? undefined : Number(perTb) / 1000]
+      .filter(value => value != null).map(Number);
+    return values.some(value => !Number.isFinite(value) || value < 0) ? Infinity : Math.max(0, ...values);
+  };
+  return 60 * rate(offer.inet_down_cost, offer.internet_down_cost_per_tb) +
+    0.5 * rate(offer.inet_up_cost, offer.internet_up_cost_per_tb);
+}
+
+export const startBudgetPilotGpuVideo = async ({
+  userId, projectId, threadId, input, appBaseUrl, pilotId, budgetUsd,
+}: {
+  userId: string; projectId: string; threadId: string; input: GpuJobInput;
+  appBaseUrl: string; pilotId: string; budgetUsd: number;
+}) => {
+  if (input.recipe !== GPU_VIDEO_RECIPE || input.workload !== 'video' || !input.ownedVideoInputs ||
+      input.inputUrls?.length !== 1 || input.computeSelectionId ||
+      !Number.isFinite(budgetUsd) || budgetUsd < 0.01 || budgetUsd > 1 ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pilotId)) {
+    throw new Error('La prueba requiere una foto propia, una autorización y un presupuesto válido.');
+  }
+  const opts = validateGpuVideoInput(input);
+  if (opts.duration !== 3 || opts.steps !== 30) throw new Error('La prueba requiere un clip rápido de 3 segundos.');
+  const { profile, workerImage } = resolveGpuExecutionPlan(input);
+  if (!workerImage || !profile.backends?.includes('vast')) throw new Error('No hay un worker compatible para la prueba.');
+  const jobId = budgetPilotJobId(userId, pilotId.toLowerCase());
+  const existing = await getGpuJobForUser(jobId, userId);
+  if (existing) {
+    if (existing.project_id !== projectId || existing.thread_id !== threadId || !existing.metadata?.budgetPilot) {
+      throw new Error('Ese identificador de prueba corresponde a otro proyecto.');
+    }
+    return publicJob(existing);
+  }
+  await cleanupExpiredComputeJobs();
+  if (await countActiveGpuJobs() > 0) throw new Error('Espera la eliminación verificada de la GPU anterior.');
+  const policy = getGpuBudgetPolicy();
+  const minutes = profile.maxRuntimeMinutes + policy.bootGraceMinutes;
+  const used = await usedBudgetPilotEstimateUsd(userId, jobId);
+  const remainingCap = Math.round((1 - used) * 1000) / 1000;
+  const userCeiling = Math.min(remainingCap, budgetUsd);
+  if (userCeiling <= 0) throw new Error('Se agotó el presupuesto acumulado de pruebas.');
+  const account = await getVastAccountSummary();
+  if (!Number.isFinite(account.balance)) throw new Error('No se pudo verificar el saldo GPU.');
+  // One live response and one deterministic candidate. Do not re-search or
+  // walk the list after a provider error; this authorization is for one attempt.
+  const offers = await searchVastOffers(profile, policy.offerReliabilityMin);
+  const chosen = offers.flatMap((offer) => {
+    const rate = Number(offer.dph_total);
+    const name = String(offer.gpu_name || '').trim();
+    if (!/^(?:NVIDIA[ _-]+)?RTX[ _-]+(?:3090(?:[ _-]*TI)?|4090)$/i.test(name) ||
+        !Number.isSafeInteger(Number(offer.id)) || Number(offer.id) <= 0 ||
+        !supportsVastWorker(offer, profile) ||
+        offer.rented === true || offer.rentable === false || offer.verified === false || offer.external === true ||
+        offer.is_bid === true || !Number.isFinite(rate) || rate <= 0 || rate > profile.maxHourlyUsd) return [];
+    const estimated = estimatedWorstCaseCost(rate, minutes, policy.safetyMultiplier);
+    const transfer = pilotTransferEstimateUsd(offer);
+    if (!Number.isFinite(transfer)) return [];
+    const publicEstimate = toNaylaComputeEstimatedPrice(estimated + transfer, minutes);
+    return estimated <= (profile.maxJobUsd ?? policy.maxJobUsd) && publicEstimate <= userCeiling &&
+      account.balance - estimated - transfer >= policy.minBalanceReserveUsd
+      ? [{ offer, rate, publicEstimate }] : [];
+  }).sort((a, b) => a.publicEstimate - b.publicEstimate || a.rate - b.rate || Number(a.offer.id) - Number(b.offer.id))[0];
+  if (!chosen) throw new Error('No hay una RTX compatible en el presupuesto aprobado. No se alquiló ninguna máquina.');
+  const selectionId = createVastVideoQuote(chosen.offer,
+    vastVideoQuoteScope(input, { userId, projectId, threadId }, profile, policy));
+  return startVastGpuJob({
+    userId, projectId, threadId, input: { ...input, computeSelectionId: selectionId }, appBaseUrl,
+    candidate: {
+      backend: 'vast', backendId: String(chosen.offer.id), gpuName: String(chosen.offer.gpu_name),
+      hourlyPrice: chosen.rate, balanceUsd: account.balance, raw: chosen.offer,
+    },
+    pilot: { jobId, reservedEstimateUsd: chosen.publicEstimate },
+  });
+};
+
+const startVastGpuJob = async ({
   userId,
   projectId,
   threadId,
   input,
   appBaseUrl,
   candidate,
+  pilot,
 }: {
   userId: string;
   projectId?: string;
@@ -419,6 +528,7 @@ export const startVastGpuJob = async ({
   input: GpuJobInput;
   appBaseUrl: string;
   candidate: ComputeCandidate;
+  pilot?: BudgetPilot;
 }) => {
   const baseUrl = normalizeAppBaseUrl(appBaseUrl);
   const { profile, recipePlan, workerImage } = resolveGpuExecutionPlan(input);
@@ -498,7 +608,7 @@ export const startVastGpuJob = async ({
   );
 
   const jobValues = {
-    ...(videoTicket ? { id: videoTicket.jobId } : {}),
+    ...(pilot ? { id: pilot.jobId } : videoTicket ? { id: videoTicket.jobId } : {}),
     user_id: userId,
     project_id: projectId || null,
     thread_id: threadId || null,
@@ -513,13 +623,14 @@ export const startVastGpuJob = async ({
     lease_expires_at: leaseExpiresAt.toISOString(),
     callback_token_hash: tokenHash(callbackToken),
     metadata: {
+      ...(pilot ? { budgetPilot: true, pilotReservedEstimateUsd: pilot.reservedEstimateUsd } : {}),
       ...(videoTicket ? { allocationPriceVerified: false, videoSession: newVideoSession(leaseExpiresAt.toISOString()) } : {}),
       request: {
         recipe: input.recipe || 'default',
         prompt: input.prompt || null,
         inputUrls: input.inputUrls || [],
         options: input.options || {},
-        computeSelectionId: input.computeSelectionId || null,
+        computeSelectionId: pilot ? null : input.computeSelectionId || null,
       },
       profile: {
         minGpuRamGb: profile.minGpuRamGb,
@@ -540,7 +651,7 @@ export const startVastGpuJob = async ({
     job = await insertGpuJob(jobValues);
   } catch (error) {
     if (videoTicket && (error as { code?: string } | null)?.code === '23505') {
-      const existing = await getGpuJobForUser(videoTicket.jobId, userId);
+      const existing = await getGpuJobForUser(pilot?.jobId || videoTicket.jobId, userId);
       if (existing) return publicJob(existing);
     }
     throw error;
@@ -569,14 +680,23 @@ export const startVastGpuJob = async ({
   const manifestUrl =
     baseUrl + '/api/gpu/manifest?jobId=' + encodeURIComponent(job.id);
   const callbackUrl = baseUrl + '/api/gpu/callback';
-  const label =
-    'nayla-gpu-' + input.workload + '-' + job.id.slice(0, 8);
+  const label = pilot ? 'nayla-pilot-' + job.id : 'nayla-gpu-' + input.workload + '-' + job.id.slice(0, 8);
 
   let rentedResource: { instance_id?: number; runpodPodId?: string; vultrInstanceId?: string } | undefined;
+  let attemptedProvider = false;
   try {
+    if (pilot) {
+      // Recheck AFTER inserting the durable record: of concurrent pilots,
+      // at least one sees the other's committed claim before contacting Vast.
+      if (await countActiveGpuJobs() > 1) throw new Error('Hay otra reserva en curso. Esta prueba no se inició.');
+      if (Math.round(((await usedBudgetPilotEstimateUsd(userId, job.id)) + pilot.reservedEstimateUsd) * 1000) > 1000) {
+        throw new Error('Esta prueba supera el presupuesto acumulado de $1.');
+      }
+    }
     if (videoTicket && videoTicket.expiresAt <= Date.now()) {
       throw new Error('La cotización venció antes de alquilar. Vuelve a cotizar.');
     }
+    attemptedProvider = true;
     const instance = await createVastInstance({
       offerId: Number(offer.id),
       image: workerImage,
@@ -646,6 +766,20 @@ export const startVastGpuJob = async ({
     if (rentedResource) {
       await cleanupFailedRental(job, rentedResource, error);
       throw error;
+    }
+    if (pilot && attemptedProvider) {
+      const status = (error as { status?: number } | null)?.status;
+      if (![400, 401, 403, 404, 410, 429].includes(status ?? 0)) {
+        // An ambiguous transport/5xx result MAY have allocated. Block another
+        // attempt and retain the exact operation label for reconciliation.
+        await updateGpuJob(job.id, {
+          status: 'cleanup_pending',
+          lease_expires_at: new Date(Date.now() + 30_000).toISOString(),
+          metadata: { ...job.metadata, pilotAllocationUnknown: true, pilotProviderLabel: label },
+          error_message: 'No se pudo confirmar si Vast creó la instancia. No se intentará otra hasta verificarlo.',
+        });
+        throw new Error('No se pudo confirmar si la instancia existe. No se intentará otra hasta verificarlo.');
+      }
     }
     await updateGpuJob(job.id, {
       status: 'failed',
@@ -1491,7 +1625,7 @@ export const finishGpuJob = async ({
 
   if (videoSession) {
     const idleUntil = new Date(Math.min(Date.now() + VIDEO_IDLE_MS, Date.parse(videoSession.hardDeadline))).toISOString();
-    const keepWarm = finalStatus === 'completed' && Date.parse(idleUntil) > Date.now();
+    const keepWarm = finalStatus === 'completed' && !job.metadata?.budgetPilot && Date.parse(idleUntil) > Date.now();
     const saved = await updateVideoSession(job, {
       status: keepWarm ? 'processing' : 'cleanup_pending',
       error_message: finalStatus === 'failed' ? finalError || 'El worker GPU falló.' : null,

@@ -28,8 +28,10 @@ export const gpuVideoRequestSchema = z
     audioMediaId: z.string().uuid().optional(),
     prompt: z.string().trim().min(3).max(1500),
     options: gpuVideoOptionsSchema,
-    operation: z.enum(["quote", "start", "continue", "preflight"]),
+    operation: z.enum(["quote", "start", "continue", "preflight", "budget-pilot"]),
     jobId: z.string().uuid().optional(),
+    pilotId: z.string().uuid().optional(),
+    budgetUsd: z.number().finite().min(0.01).max(1).optional(),
     computeSelectionId: z.string().min(20).max(128).optional(),
   })
   .refine(
@@ -47,6 +49,14 @@ export const gpuVideoRequestSchema = z
   .refine(
     (value) => value.mode !== "photo-audio" || value.options.negativePrompt === DEFAULT_NEGATIVE_PROMPT,
     "Este modelo usa su indicación negativa original.",
+  )
+  .refine(
+    (value) => value.operation === "budget-pilot"
+      ? value.mode === "photo" && value.options.duration === 3 && value.options.steps === 30 &&
+        !!value.pilotId && value.budgetUsd !== undefined && !value.computeSelectionId &&
+        !value.audioMediaId && !value.jobId
+      : !value.pilotId && value.budgetUsd === undefined,
+    "La prueba con presupuesto admite solo foto, clip rápido de 3 segundos y un tope aprobado.",
   );
 export function validateGpuVideoInput(input: {
   prompt?: string;

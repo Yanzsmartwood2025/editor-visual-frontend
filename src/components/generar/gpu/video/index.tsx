@@ -46,6 +46,9 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
   const [audioId, setAudioId] = useState("");
   const [camera, setCamera] = useState<keyof typeof cameraDirections>("fixed");
   const [rentalReviewId, setRentalReviewId] = useState("");
+  const [pilotBudget, setPilotBudget] = useState("0.40");
+  const [pilotReview, setPilotReview] = useState(false);
+  const pilotIdRef = useRef<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [options, setOptions] = useState<GpuVideoOptions>(() =>
     gpuVideoOptionsSchema.parse({ steps: 50 }),
@@ -426,6 +429,29 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                     ? "GENERAR EN GPU ACTIVA"
                     : "BUSCAR GPU AUTOMÁTICAMENTE"}
               </button>
+            )}
+            {!isSinging && !work.quote && !work.running && !work.idle && options.duration === 3 && options.steps === 30 && (
+              <details className="gpu-video-advanced" open={pilotReview || undefined}>
+                <summary>Prueba económica con selección inmediata de Vast</summary>
+                <p className="gpu-video-note">Solo para un clip de 3 segundos sin audio. Vast busca y revalida una RTX compatible en la misma operación. No hay reintentos ni cambio automático después de iniciar una reserva. El presupuesto es estimado, no una garantía de facturación.</p>
+                <label>Presupuesto estimado máximo (USD)
+                  <input type="number" min="0.05" max="1" step="0.01" value={pilotBudget} disabled={frozen}
+                    onChange={(event) => { setPilotBudget(event.target.value); setPilotReview(false); }} />
+                </label>
+                <div className="generar-action-row">
+                  <button type="button" className="generar-secondary-action glass-glow-button"
+                    disabled={frozen || work.recoveryFailed || !source || !projectId || !threadId || !session || prompt.trim().length < 3 || !Number.isFinite(Number(pilotBudget)) || Number(pilotBudget) < 0.05 || Number(pilotBudget) > 1}
+                    onClick={() => setPilotReview(true)}>REVISAR PRESUPUESTO DE PRUEBA</button>
+                  {pilotReview && <button type="button" className="generar-primary-action glass-glow-button"
+                    disabled={frozen || work.recoveryFailed || !source}
+                    onClick={() => {
+                      setPilotReview(false);
+                      if (!source) return;
+                      pilotIdRef.current ||= crypto.randomUUID();
+                      void work.budgetPilot({mode:"photo",mediaId:source.id,prompt:buildVideoPrompt(prompt,camera),options},Number(pilotBudget),pilotIdRef.current);
+                    }}>AUTORIZAR UNA PRUEBA HASTA US${Number(pilotBudget).toFixed(2)}</button>}
+                </div>
+              </details>
             )}
             {work.quote && (
               <GpuQuotePanel

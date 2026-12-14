@@ -226,6 +226,18 @@ export const getVastInstance = async (instanceId: number) => {
   }
 };
 
+// Only used to reconcile a paid pilot with an ambiguous creation response.
+export async function findVastInstancesByExactLabel(label: string): Promise<number[]> {
+  if (!/^nayla-pilot-[0-9a-f-]{36}$/.test(label)) throw new Error('Etiqueta de prueba inválida.');
+  const payload = await vastRequest<{ instances?: Record<string, unknown>[] }>(
+    '/instances/?owner=me', { method: 'GET' },
+  );
+  if (!Array.isArray(payload.instances)) throw new Error('No se pudo verificar la lista de instancias de Vast.');
+  return payload.instances.filter(row => row.label === label).map(row => Number(row.id)).filter(
+    id => Number.isSafeInteger(id) && id > 0,
+  );
+}
+
 export const destroyVastInstance = async (instanceId: number): Promise<void> => {
   try {
     await vastRequest<Record<string, unknown>>(

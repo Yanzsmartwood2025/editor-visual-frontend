@@ -192,7 +192,7 @@ export const listExpiredGpuJobs = async (limit = 20): Promise<GpuJobRow[]> => {
     .select('*')
     .in('status', [...ACTIVE_GPU_STATUSES, 'completed', 'failed', 'cancelled'])
     .is('destroyed_at', null)
-    .or('instance_id.not.is.null,metadata->>runpodPodId.not.is.null,metadata->>vultrInstanceId.not.is.null')
+    .or('instance_id.not.is.null,metadata->>runpodPodId.not.is.null,metadata->>vultrInstanceId.not.is.null,metadata->>pilotAllocationUnknown.eq.true')
     .lt('lease_expires_at', new Date().toISOString())
     .order('lease_expires_at', { ascending: true })
     .limit(limit);
@@ -212,3 +212,24 @@ export const getGalleryItemById = async (id: string) => {
   if (error) throw error;
   return data || null;
 };
+
+// Conservative rolling 24-hour total in public quoted USD. Reserve the whole
+// estimate for each accepted or ambiguous pilot; do not assume unknown charges
+// are zero. Definite pre-allocation failures do not consume this allowance.
+export async function usedBudgetPilotEstimateUsd(userId: string, exceptJobId: string) {
+  const { data, error } = await getGpuSupabaseAdmin().from('gpu_jobs')
+    .select('instance_id, status, metadata')
+    .eq('user_id', userId)
+    .neq('id', exceptJobId)
+    .contains('metadata', { budgetPilot: true })
+    .gte('created_at', new Date(Date.now() - 24 * 60 * 60_000).toISOString())
+    .limit(100);
+  if (error) throw error;
+  if ((data?.length ?? 0) >= 100) throw new Error('No se pudo verificar el presupuesto acumulado de pruebas.');
+  return (data || []).reduce((total, row) => {
+    if (!row.instance_id && row.status === 'failed' && !row.metadata?.pilotAllocationUnknown) return total;
+    const reserve = Number(row.metadata?.pilotReservedEstimateUsd);
+    if (!Number.isFinite(reserve) || reserve <= 0) throw new Error('No se pudo verificar el presupuesto acumulado de pruebas.');
+    return Math.round((total + reserve) * 1000) / 1000;
+  }, 0);
+}

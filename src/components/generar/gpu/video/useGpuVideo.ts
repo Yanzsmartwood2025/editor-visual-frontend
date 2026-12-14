@@ -26,7 +26,7 @@ export type VideoJob = {
 };
 export type VideoDraft = {
   mediaId: string;
-  mode?: "photo-audio";
+  mode?: "photo" | "photo-audio";
   audioMediaId?: string;
   prompt: string;
   options: GpuVideoOptions;
@@ -190,6 +190,30 @@ export default function useGpuVideo(context: GenerarModuleContext) {
       if (typeof details?.canRent !== "boolean") throw new Error("Vast no devolvió un diagnóstico verificable.");
       setPreflightResult(details);
     });
+  const budgetPilot = (input: VideoDraft, budgetUsd: number, pilotId: string) =>
+    run(async () => {
+      if (recovering || recoveryFailed || (job && !terminal.has(job.status))) {
+        throw new Error("Consulta el trabajo anterior antes de iniciar otra prueba.");
+      }
+      setQuote(null);
+      setDraft(null);
+      try {
+        const result = await request("", "POST", {
+          ...input, projectId, threadId, operation: "budget-pilot", budgetUsd, pilotId,
+        }, controller.current?.signal);
+        setJob(result.job);
+      } catch (launchError) {
+        // Never issue a new paid POST to recover from an uncertain response.
+        // Find the existing server-side job and clean it up if needed.
+        try {
+          const found = await request(`?projectId=${projectId}&threadId=${threadId}`);
+          setJob(found.job);
+        } catch {
+          setRecoveryFailed(true);
+        }
+        throw launchError;
+      }
+    });
   const confirm = () =>
     run(async () => {
       if (
@@ -262,6 +286,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
     quote,
     preflight,
     preflightResult,
+    budgetPilot,
     photoAudioReady,
     job,
     busy: busy || recovering,

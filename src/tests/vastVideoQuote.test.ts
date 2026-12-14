@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { resolveGpuExecutionPlan } from '../lib/gpu/planner';
 import { getGpuBudgetPolicy } from '../lib/gpu/profiles';
-import { startComputeGpuJob } from '../lib/gpu/orchestrator';
+import { startBudgetPilotGpuVideo, startComputeGpuJob } from '../lib/gpu/orchestrator';
 import { createVastVideoQuote, openVastVideoQuote, vastVideoQuoteScope, VAST_VIDEO_QUOTE_TTL_MS } from '../lib/gpu/vastVideoQuote';
 
 const mocks = vi.hoisted(() => ({
-  row: null as any, search: vi.fn(), account: vi.fn(), create: vi.fn(), inspect: vi.fn(), destroy: vi.fn(),
+  row: null as any, active: vi.fn(), usedPilot: vi.fn(), search: vi.fn(), account: vi.fn(), create: vi.fn(), inspect: vi.fn(), destroy: vi.fn(),
   broadCatalog: vi.fn(), insert: vi.fn(), lookup: vi.fn(), update: vi.fn(), updateIf: vi.fn(),
 }));
 vi.mock('../lib/gpu/computeCatalog', () => ({ getComputeCatalog: mocks.broadCatalog }));
@@ -15,7 +15,7 @@ vi.mock('../lib/gpu/vastApi', async (original) => ({
   getVastInstance: mocks.inspect, destroyVastInstance: mocks.destroy,
 }));
 vi.mock('../lib/gpu/jobStore', async (original) => ({
-  ...await original<any>(), countActiveGpuJobs: async () => 0, listExpiredGpuJobs: async () => [],
+  ...await original<any>(), countActiveGpuJobs: mocks.active, usedBudgetPilotEstimateUsd: mocks.usedPilot, listExpiredGpuJobs: async () => [],
   getGpuJob: async () => mocks.row, getGpuJobForUser: mocks.lookup, insertGpuJob: mocks.insert, updateGpuJob: mocks.update,
   updateGpuJobIfStatus: mocks.updateIf,
 }));
@@ -39,6 +39,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('NAYLA_COMPUTE_SELECTION_SECRET', 'test-key');
   mocks.row = null;
+  mocks.active.mockResolvedValue(0);
+  mocks.usedPilot.mockResolvedValue(0);
   mocks.search.mockResolvedValue([offer]);
   mocks.account.mockResolvedValue({ balance: 5 });
   mocks.create.mockResolvedValue({ instanceId: 77 });
@@ -146,5 +148,63 @@ it('protects account reserve at the approved ceiling even if search returns a lo
   mocks.account.mockResolvedValue({ balance: 1.17 });
   mocks.search.mockResolvedValue([{ ...offer, dph_total: 0.1 }]);
   await expect(start(ticketFor())).rejects.toThrow('Saldo protegido');
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+const pilot = (patch: Partial<Parameters<typeof startBudgetPilotGpuVideo>[0]> = {}) =>
+  startBudgetPilotGpuVideo({ ...owner, input: { ...input, ownedVideoInputs: true }, appBaseUrl: 'https://editor.example',
+    pilotId: '5842e1fa-8881-4f52-92fd-f3aa30f3b667', budgetUsd: 0.40, ...patch });
+
+it('uses a single live market read and cheapest eligible total, not an H100 or expensive transfer host', async () => {
+  mocks.search.mockResolvedValue([
+    { ...offer, id: 9, gpu_name: 'H100 SXM', dph_total: 0.04 },
+    { ...offer, id: 10, gpu_name: 'RTX 3090', dph_total: 0.11, internet_down_cost_per_tb: 100 },
+    { ...offer, id: 11, gpu_name: 'RTX 4090', dph_total: 0.30 },
+    offer,
+  ]);
+  expect((await pilot()).status).toBe('booting');
+  expect(mocks.search).toHaveBeenCalledTimes(1);
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offerId: offer.id }));
+  expect(mocks.row.metadata).toMatchObject({ budgetPilot: true, pilotReservedEstimateUsd: 0.175, allocationPriceVerified: true });
+  expect(mocks.row.metadata.request.computeSelectionId).toBeNull();
+  await pilot();
+  expect(mocks.search).toHaveBeenCalledTimes(1);
+  expect(mocks.create).toHaveBeenCalledTimes(1);
+});
+
+it('checks public price including markup and internal floors, and counts earlier pilot reserves against $1', async () => {
+  vi.stubEnv('NAYLA_COMPUTE_PRICE_MULTIPLIER', '2');
+  await expect(pilot({ budgetUsd: 0.20 })).rejects.toThrow('presupuesto aprobado');
+  vi.unstubAllEnvs();
+  vi.stubEnv('NAYLA_COMPUTE_SELECTION_SECRET', 'test-key');
+  mocks.usedPilot.mockResolvedValue(0.90);
+  await expect(pilot()).rejects.toThrow('presupuesto aprobado');
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it('does not try another RTX after Vast rejects the selected offer', async () => {
+  mocks.search.mockResolvedValue([offer, { ...offer, id: 88, dph_total: 0.25 }]);
+  mocks.create.mockRejectedValueOnce(Object.assign(new Error('no such ask'), { status: 410 }));
+  await expect(pilot()).rejects.toThrow('no such ask');
+  expect(mocks.row.status).toBe('failed');
+  await pilot();
+  expect(mocks.search).toHaveBeenCalledTimes(1);
+  expect(mocks.create).toHaveBeenCalledTimes(1);
+});
+
+it('retains an ambiguous allocation for reconciliation rather than allocating again', async () => {
+  mocks.create.mockRejectedValueOnce(new Error('timed out'));
+  await expect(pilot()).rejects.toThrow('No se pudo confirmar');
+  expect(mocks.row.status).toBe('cleanup_pending');
+  expect(mocks.row.metadata).toMatchObject({ pilotAllocationUnknown: true });
+  expect(mocks.row.metadata.pilotProviderLabel).toMatch(/^nayla-pilot-/);
+  await pilot();
+  expect(mocks.create).toHaveBeenCalledTimes(1);
+});
+
+it('checks for another durable claim after inserting and never starts a longer pilot', async () => {
+  await expect(pilot({ input: { ...input, ownedVideoInputs: true, options: { duration: 5 } } })).rejects.toThrow('3 segundos');
+  mocks.active.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(2);
+  await expect(pilot()).rejects.toThrow('otra reserva');
   expect(mocks.create).not.toHaveBeenCalled();
 });

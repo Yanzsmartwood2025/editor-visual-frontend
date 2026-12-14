@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   quote: vi.fn(),
   preflight: vi.fn(),
   start: vi.fn(),
+  pilot: vi.fn(),
   saved: vi.fn(),
   status: vi.fn(),
   update: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("../lib/gpu/vastVideoPreflight", () => ({ preflightVastVideoQuote: mocks
 vi.mock("../lib/gpu/quote", () => ({ quoteComputeGpuJob: mocks.quote }));
 vi.mock("../lib/gpu/orchestrator", () => ({
   startComputeGpuJob: mocks.start,
+  startBudgetPilotGpuVideo: mocks.pilot,
   getGpuJobStatusForUser: mocks.status,
   cleanupExpiredComputeJobs: mocks.cleanup,
 }));
@@ -235,4 +237,14 @@ it("preflights an owned quote without calling the allocation or job-store paths"
   }), { userId: "owner", projectId, threadId }, "a".repeat(43));
   expect(mocks.start).not.toHaveBeenCalled();
   expect(mocks.status).not.toHaveBeenCalled();
+});
+
+it("requires explicit pilot operation and a valid cap before allocation", async () => {
+  const args = { ...body, operation: "budget-pilot", pilotId: "5842e1fa-8881-4f52-92fd-f3aa30f3b667" };
+  expect((await invoke({ ...args, budgetUsd: 1.1 } as any)).code).toBe(400);
+  expect(mocks.pilot).not.toHaveBeenCalled();
+  mocks.pilot.mockResolvedValue({ id: mediaId });
+  expect((await invoke({ ...args, budgetUsd: 0.45 } as any)).code).toBe(202);
+  expect(mocks.pilot).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pilotId: args.pilotId, budgetUsd: 0.45 }));
+  expect(mocks.start).not.toHaveBeenCalled();
 });

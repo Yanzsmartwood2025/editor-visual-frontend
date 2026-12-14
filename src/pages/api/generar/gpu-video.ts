@@ -22,6 +22,7 @@ import { getGpuRecipePlan } from "../../../lib/gpu/recipes";
 import { quoteComputeGpuJob } from "../../../lib/gpu/quote";
 import {
   startComputeGpuJob,
+  startBudgetPilotGpuVideo,
   getGpuJobStatusForUser,
   cleanupExpiredComputeJobs,
 } from "../../../lib/gpu/orchestrator";
@@ -197,6 +198,15 @@ export default async function handler(
       return res.status(200).json({
         quote: await quoteComputeGpuJob(request, input.computeSelectionId, { userId: user.uid, projectId: scope.projectId, threadId: scope.threadId }),
       });
+    }
+    if (input.operation === "budget-pilot") {
+      if (!photo.r2_key) return res.status(404).json({ error: "Guarda una foto propia en el proyecto antes de iniciar la prueba." });
+      const job = await startBudgetPilotGpuVideo({
+        userId: user.uid, projectId: scope.projectId, threadId: scope.threadId,
+        input: request, appBaseUrl: resolveRequestPublicBaseUrl(req),
+        pilotId: input.pilotId!, budgetUsd: input.budgetUsd!,
+      });
+      return res.status(202).json({ job, capabilities });
     }
     const job = await startComputeGpuJob({
       userId: user.uid,
