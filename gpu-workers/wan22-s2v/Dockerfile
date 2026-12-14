@@ -8,7 +8,7 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no
     && git -C /opt/Wan2.2 checkout --detach FETCH_HEAD && rm -rf /opt/Wan2.2/.git
 RUN pip install --no-cache-dir \
       'numpy==1.26.4' 'torchaudio==2.4.0' 'opencv-python-headless==4.11.0.86' 'diffusers==0.35.2' \
-      'transformers==4.51.3' 'accelerate==1.10.1' 'huggingface-hub==0.34.4' 'peft==0.15.2' \
+      'transformers==4.53.3' 'accelerate==1.10.1' 'huggingface-hub==0.34.4' 'peft==0.17.1' \
       'Pillow==11.3.0' 'sentencepiece==0.2.0' 'easydict==1.13' 'ftfy==6.3.1' \
       'dashscope==1.24.2' 'imageio==2.37.0' 'imageio-ffmpeg==0.6.0' 'decord==0.6.0' \
       'librosa==0.11.0' 'einops==0.8.1' 'ninja==1.11.1.4' 'packaging==24.2' \
