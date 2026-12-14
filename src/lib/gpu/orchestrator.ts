@@ -1714,14 +1714,24 @@ function checkVastVideoBoot(instanceId: number) {
   const value = getVastInstance(instanceId, 4_000).then((instance) => {
     if (!instance) return { percent: 1, stage: 'Vast aún no muestra la instancia asignada' };
     const status = String(instance.actual_status || '').toLowerCase();
+    const intended = String(instance.intended_status || '').toLowerCase();
+    const next = String(instance.next_state || '').toLowerCase();
+    const stopped = ['offline', 'exited', 'stopped', 'terminated', 'destroyed'];
+    if ([status, intended, next].some((state) => stopped.includes(state))) {
+      return { percent: 1, stage: 'Vast indica que la máquina se detuvo o no pudo arrancar' };
+    }
+    // Prefer actual state over a possibly stale message about pulling the image.
+    if (status === 'running') return { percent: 5, stage: 'Máquina en marcha, esperando al motor de video' };
     const message = String(instance.status_msg || '').toLowerCase();
-    if (hasStartupError(message) || ['offline', 'exited', 'stopped', 'terminated'].includes(status)) {
+    if (hasStartupError(message)) {
       return { percent: 1, stage: 'Vast reporta un problema al iniciar la máquina' };
     }
-    if (/pull|download|layer|extract/.test(message)) {
-      return { percent: 3, stage: 'Vast está descargando la imagen del motor' };
+    if (status === 'loading' || /pulling|downloading|extracting/.test(message)) {
+      const count = /\b(100|[1-9]?\d)\s*%/.exec(message)?.[1];
+      return { percent: 3, stage: count
+        ? `Vast está preparando el contenedor (proveedor: ${count}%)`
+        : 'Vast está preparando el contenedor y todavía no ha iniciado el motor' };
     }
-    if (status === 'running') return { percent: 5, stage: 'Máquina en marcha, esperando al motor de video' };
     return { percent: 2, stage: 'Vast está aprovisionando la máquina' };
   }).catch(() => ({ percent: 1, stage: 'Aún no se pudo consultar el arranque en Vast' }));
   videoBootStatus.set(instanceId, { until: now + 20_000, value });
