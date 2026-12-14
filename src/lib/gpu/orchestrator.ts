@@ -1698,6 +1698,36 @@ const hasStartupError = (value: unknown) => {
   ].some((token) => normalized.includes(token));
 };
 
+const videoBootStatus = new Map<number, {
+  until: number;
+  value: Promise<{ percent: number; stage: string }>;
+}>();
+
+function checkVastVideoBoot(instanceId: number) {
+  const now = Date.now();
+  const cached = videoBootStatus.get(instanceId);
+  if (cached && cached.until > now) return cached.value;
+  if (videoBootStatus.size >= 64) {
+    const oldest = videoBootStatus.keys().next().value;
+    if (oldest !== undefined) videoBootStatus.delete(oldest);
+  }
+  const value = getVastInstance(instanceId, 4_000).then((instance) => {
+    if (!instance) return { percent: 1, stage: 'Vast aún no muestra la instancia asignada' };
+    const status = String(instance.actual_status || '').toLowerCase();
+    const message = String(instance.status_msg || '').toLowerCase();
+    if (hasStartupError(message) || ['offline', 'exited', 'stopped', 'terminated'].includes(status)) {
+      return { percent: 1, stage: 'Vast reporta un problema al iniciar la máquina' };
+    }
+    if (/pull|download|layer|extract/.test(message)) {
+      return { percent: 3, stage: 'Vast está descargando la imagen del motor' };
+    }
+    if (status === 'running') return { percent: 5, stage: 'Máquina en marcha, esperando al motor de video' };
+    return { percent: 2, stage: 'Vast está aprovisionando la máquina' };
+  }).catch(() => ({ percent: 1, stage: 'Aún no se pudo consultar el arranque en Vast' }));
+  videoBootStatus.set(instanceId, { until: now + 20_000, value });
+  return value;
+}
+
 export const getGpuJobStatusForUser = async ({
   jobId,
   userId,
@@ -1710,6 +1740,11 @@ export const getGpuJobStatusForUser = async ({
 
   if (getVideoSession(job)) {
     if (!job.destroyed_at && Date.parse(job.lease_expires_at || '') <= Date.now()) { await cleanupExpiredComputeJobs(); job = (await getGpuJobForUser(jobId, userId)) || job; }
+    if (job.provider === 'vast' && job.status === 'booting' && job.instance_id &&
+        !job.destroyed_at && !job.metadata?.progress && !job.metadata?.cancelRequested) {
+      const [projected, stage] = await Promise.all([publicJob(job), checkVastVideoBoot(job.instance_id)]);
+      return { ...projected, progress: stage };
+    }
     return publicJob(job);
   }
 

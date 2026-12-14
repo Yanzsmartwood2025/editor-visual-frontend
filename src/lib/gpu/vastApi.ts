@@ -210,11 +210,12 @@ export const createVastInstance = async ({
   return { instanceId, raw: payload };
 };
 
-export const getVastInstance = async (instanceId: number) => {
+export const getVastInstance = async (instanceId: number, timeoutMs?: number) => {
   try {
     const payload = await vastRequest<{ instances?: Record<string, unknown> | Record<string, unknown>[] | null }>(
       `/instances/${instanceId}/?owner=me`,
-      { method: 'GET' }
+      { method: 'GET' },
+      timeoutMs
     );
     if (payload.instances === null) return null;
     if (Array.isArray(payload.instances)) return payload.instances.find(row => Number(row.id) === instanceId) ?? null;

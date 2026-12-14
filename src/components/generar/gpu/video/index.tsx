@@ -540,6 +540,9 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 ? "Video guardado · ¿Quieres eliminar la máquina?"
                 : stages[work.job.status] || work.job.status}
             </strong>
+            {work.running && work.job.progress && (
+              <p> {work.job.progress.stage} </p>
+            )}
             <GpuSessionClock job={work.job} />
             {work.idle && (
               <div className="generar-action-row">

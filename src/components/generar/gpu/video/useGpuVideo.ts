@@ -15,6 +15,7 @@ export type VideoJob = {
   destroyedAt?: string;
   createdAt?: string;
   startedAt?: string;
+  progress?: { percent: number; stage: string } | null;
   videoSession?: {
     phase: string;
     idleUntil?: string;
