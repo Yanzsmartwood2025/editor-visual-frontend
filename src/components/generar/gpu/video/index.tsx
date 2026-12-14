@@ -30,9 +30,10 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
   } = context;
   const [uploads, setUploads] = useState<GenerarMediaItem[]>([]);
   const [sourceId, setSourceId] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState("Plano fijo, movimiento corporal natural, conservar rostro, ropa, encuadre y fondo de la fotografía.");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [options, setOptions] = useState<GpuVideoOptions>(() =>
-    gpuVideoOptionsSchema.parse({}),
+    gpuVideoOptionsSchema.parse({ steps: 50 }),
   );
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -112,8 +113,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
           <span className="generar-eyebrow">NAYLA COMPUTE · VIDEO</span>
           <h2>Dale movimiento a tu imagen</h2>
           <p>
-            Sube una foto, describe la escena y revisa el precio antes de
-            generar.
+            Sube una foto, elige la calidad y Nayla buscará una GPU compatible automáticamente. Puedes cambiar el movimiento si lo deseas. No se alquila nada sin tu confirmación.
           </p>
         </div>
         <div className="gpu-video-columns">
@@ -255,7 +255,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 </select>
               </label>
               <label>
-                Procesamiento
+                Calidad de procesamiento
                 <select
                   disabled={frozen}
                   value={options.steps}
@@ -263,8 +263,8 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                     change({ steps: Number(e.target.value) as 30 | 50 })
                   }
                 >
-                  <option value={30}>Estándar · 30 pasos</option>
-                  <option value={50}>Más pasos · 50 · mayor espera</option>
+                  <option value={30}>Rápida · 30 pasos</option>
+                  <option value={50}>Alta · 50 pasos</option>
                 </select>
               </label>
             </div>
@@ -309,7 +309,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               </div>
             </details>
             <p className="gpu-video-note">
-              24 fotogramas por segundo · sin audio generado. La primera
+              Motor disponible: Wan 2.2 TI2V 5B · 24 fps · sin sincronización de canto. La calidad alta aumenta los pasos, no la resolución. La primera
               preparación descarga el modelo y puede tardar varios minutos. El
               tiempo de preparación también consume alquiler. Al terminar
               tendrás hasta dos minutos para enviar otro video o cerrar la GPU;
@@ -342,7 +342,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   ? "ENVIANDO…"
                   : work.idle
                     ? "GENERAR EN GPU ACTIVA"
-                    : "COTIZAR GPU"}
+                    : "BUSCAR GPU AUTOMÁTICAMENTE"}
               </button>
             )}
             {work.quote && (
@@ -380,7 +380,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
           >
             <strong>
               {work.idle
-                ? "Video terminado · ¿necesitas otro trabajo?"
+                ? "Video guardado · ¿Quieres eliminar la máquina?"
                 : stages[work.job.status] || work.job.status}
             </strong>
             <GpuSessionClock job={work.job} />
@@ -394,7 +394,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                     document.getElementById("gpu-video-prompt")?.focus()
                   }
                 >
-                  SÍ, PREPARAR OTRO VIDEO
+                  NO, PREPARAR OTRO VIDEO
                 </button>
                 <p>
                   {work.job.videoSession?.canContinue
@@ -405,13 +405,13 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   type="button"
                   className="generar-secondary-action glass-glow-button"
                   disabled={work.busy}
-                  onClick={() => void work.cancel()}
+                  onClick={() => setConfirmDelete(true)}
                 >
-                  NO, CERRAR Y ELIMINAR GPU
+                  SÍ, ELIMINAR MÁQUINA
                 </button>
               </div>
             )}
-            {work.running && !result && (
+            {work.running && !result && work.job.status !== "cleanup_pending" && (
               <>
                 <p>
                   Puedes salir de esta pantalla y volver. El trabajo continúa;
@@ -421,12 +421,39 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   type="button"
                   className="generar-secondary-action glass-glow-button"
                   disabled={work.busy}
-                  onClick={() => void work.cancel()}
+                  onClick={() => setConfirmDelete(true)}
                 >
-                  CANCELAR TRABAJO Y CERRAR GPU
+                  CANCELAR TRABAJO Y ELIMINAR GPU
                 </button>
               </>
             )}
+            {confirmDelete && !work.job.destroyedAt && work.job.status !== "cleanup_pending" && (
+              <div className="generar-status-card" role="alert">
+                <strong>¿Quieres eliminar la máquina?</strong>
+                <p>Se detendrá el trabajo y se solicitará la eliminación de la instancia y su disco temporal. Los videos guardados en la Bóveda permanecen. Si no respondes, la sesión se cerrará automáticamente al vencer su plazo.</p>
+                <div className="generar-action-row">
+                  <button type="button" className="generar-primary-action glass-glow-button"
+                    disabled={work.busy}
+                    onClick={() => { setConfirmDelete(false); void work.cancel(); }}>
+                    CONFIRMAR ELIMINACIÓN
+                  </button>
+                  <button type="button" className="generar-secondary-action glass-glow-button"
+                    disabled={work.busy} onClick={() => setConfirmDelete(false)}>
+                    VOLVER
+                  </button>
+                </div>
+              </div>
+            )}
+            {work.job.status === "cleanup_pending" && !work.job.destroyedAt && (
+              <div role="status">
+                <p>Eliminación pendiente de confirmación. El alquiler podría continuar hasta que el proveedor confirme el cierre. Nayla reintentará automáticamente.</p>
+                <button type="button" className="generar-secondary-action glass-glow-button"
+                  disabled={work.busy} onClick={() => void work.cancel()}>
+                  REINTENTAR ELIMINACIÓN
+                </button>
+              </div>
+            )}
+            {work.job.destroyedAt && <p role="status">Máquina eliminada según el proveedor. Los archivos guardados en la Bóveda se conservan.</p>}
             {work.job.error && <p>{work.job.error}</p>}
             {resultUrl && result && (
               <>
