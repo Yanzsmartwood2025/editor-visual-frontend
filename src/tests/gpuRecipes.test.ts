@@ -39,6 +39,13 @@ describe('GPU recipes', () => {
     ).toThrow('no acepta archivos');
   });
 
+  it('uses the CUDA 12.4 Wan runtime with native GQA keyword support', () => {
+    const plan = getGpuRecipePlan('video', 'wan22-image-to-video')!;
+    expect(plan.workerImage).toBe('pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime');
+    expect(plan.profile.workerImage).toBe(plan.workerImage);
+    expect(plan.profile.cudaWorker?.minCuda).toBe(12.4);
+  });
+
   it('bounds the Wan bootstrap and reports installation failure before the worker runs', () => {
     const script = buildRecipeBootstrap(getGpuRecipePlan('video', 'wan22-image-to-video')!);
     expect(script).toContain('for attempt in range(3)');

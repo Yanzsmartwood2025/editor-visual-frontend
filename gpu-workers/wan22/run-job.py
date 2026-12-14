@@ -104,6 +104,8 @@ class Progress:
 def safe_reason(exc):
     # Fixed whitelisted diagnoses only: exception strings can contain signed input URLs.
     message = str(exc).lower()
+    if isinstance(exc, TypeError) and 'scaled_dot_product_attention' in message and 'enable_gqa' in message:
+        return 'PyTorch incompatible con la atención de Wan (enable_gqa)'
     if 'out of memory' in message or type(exc).__name__ == 'OutOfMemoryError':
         return 'memoria GPU insuficiente'
     if 'no space left' in message:
@@ -118,9 +120,15 @@ def safe_reason(exc):
         return f'error HTTP {exc.code}'
     return type(exc).__name__
 
+def check_torch_attention(torch):
+    # Diffusers 0.35.2's native attention passes enable_gqa even when false.
+    # Prove the installed runtime understands it before downloading Wan.
+    q = torch.ones((1, 2, 4, 8), dtype=torch.float32)
+    torch.nn.functional.scaled_dot_product_attention(q, q, q, enable_gqa=False)
+
 def load_pipeline(deadline, progress):
     progress.set('Instalando dependencias de video', 8)
-    # Pinned runtime libraries. The base image supplies CUDA and PyTorch 2.4.
+    # Pinned runtime libraries. The base image supplies CUDA 12.4 and PyTorch 2.5.1.
     subprocess.run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
                     'diffusers==0.35.2', 'transformers==4.51.3', 'accelerate==1.10.1',
                     'huggingface-hub==0.34.4', 'sentencepiece==0.2.0', 'ftfy==6.3.1',
@@ -129,6 +137,7 @@ def load_pipeline(deadline, progress):
     progress.set('Verificando CUDA y BF16', 16)
     import torch
     from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
+    check_torch_attention(torch)
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError('No supported CUDA BF16 device')
     progress.set('Descargando y cargando pesos de Wan', 24)

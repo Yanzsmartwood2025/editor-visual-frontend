@@ -4,13 +4,28 @@ from pathlib import Path
 import socket
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('wan_worker', Path(__file__).with_name('run-job.py'))
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
 
 class WorkerContractTests(unittest.TestCase):
+    def test_attention_contract_is_checked_without_loading_model(self):
+        torch = Mock()
+        q = torch.ones.return_value
+        worker.check_torch_attention(torch)
+        torch.nn.functional.scaled_dot_product_attention.assert_called_once_with(q, q, q, enable_gqa=False)
+
+    def test_old_runtime_is_diagnosed_without_leaking_signed_data(self):
+        torch = Mock()
+        torch.nn.functional.scaled_dot_product_attention.side_effect = TypeError(
+            "scaled_dot_product_attention() got an unexpected keyword argument 'enable_gqa'")
+        with self.assertRaises(TypeError) as caught:
+            worker.check_torch_attention(torch)
+        self.assertIn('enable_gqa', worker.safe_reason(caught.exception))
+        self.assertEqual(worker.safe_reason(TypeError('private input https://example.invalid/?secret')), 'TypeError')
+
     def test_valid_options(self):
         self.assertEqual(worker.validate_options({})['duration'], 3)
         self.assertEqual(worker.validate_options({'duration': 5, 'steps': 50})['steps'], 50)
