@@ -130,6 +130,48 @@ const destroyComputeInstance = async (job: GpuJobRow): Promise<void> => {
   }
 };
 
+// A paid resource must never be marked destroyed merely because a delete was attempted.
+// Keep its provider ID recoverable by the janitor if cleanup fails.
+const cleanupFailedRental = async (
+  job: GpuJobRow,
+  resource: { instance_id?: number; runpodPodId?: string; vultrInstanceId?: string },
+  error: unknown
+) => {
+  const latest = await getGpuJob(job.id).catch(() => null) || job;
+  const metadata = { ...latest.metadata,
+    ...(resource.runpodPodId ? { runpodPodId: resource.runpodPodId } : {}),
+    ...(resource.vultrInstanceId ? { vultrInstanceId: resource.vultrInstanceId } : {}),
+  };
+  const rental = { ...latest, ...resource, metadata };
+  const terminalStatus = latest.metadata?.cancelRequested || latest.status === 'cancelled'
+    ? 'cancelled' : latest.status === 'completed' || latest.metadata?.terminalStatus === 'completed'
+      ? 'completed' : 'failed';
+  const errorMessage = (error instanceof Error ? error.message : 'No se pudo iniciar la GPU').slice(0, 2000);
+  const patch = {
+    ...(resource.instance_id ? { instance_id: resource.instance_id } : {}),
+    metadata: { ...metadata, terminalStatus },
+    completed_at: latest.completed_at || new Date().toISOString(),
+    error_message: terminalStatus === 'completed' ? null : errorMessage,
+  };
+  // Record the instance before attempting deletion. Even if this write fails,
+  // attempt deletion directly with the provider ID in memory.
+  await updateGpuJob(job.id, { ...patch, status: 'cleanup_pending',
+    lease_expires_at: new Date().toISOString() }).catch(() => undefined);
+  try {
+    await destroyComputeInstance(rental);
+  } catch (cleanupError) {
+    await updateGpuJob(job.id, { ...patch, status: 'cleanup_pending',
+      lease_expires_at: new Date().toISOString(),
+      error_message: (cleanupError instanceof Error ? cleanupError.message : 'Error destruyendo GPU').slice(0, 2000),
+    }).catch(() => undefined);
+    return;
+  }
+  await updateGpuJob(job.id, { ...patch, status: terminalStatus,
+    destroyed_at: new Date().toISOString(),
+    runtime_cost_estimate: computeRuntimeCost(rental),
+  });
+};
+
 const publicJob = async (job: GpuJobRow) => {
   const rawGalleryItem = job.gallery_item_id
     ? await getGalleryItemById(job.gallery_item_id)
@@ -503,6 +545,7 @@ export const startVastGpuJob = async ({
   const label =
     'nayla-gpu-' + input.workload + '-' + job.id.slice(0, 8);
 
+  let rentedResource: { instance_id?: number; runpodPodId?: string; vultrInstanceId?: string } | undefined;
   try {
     const instance = await createVastInstance({
       offerId: Number(offer.id),
@@ -522,6 +565,8 @@ export const startVastGpuJob = async ({
         NAYLA_GPU_CALLBACK_TOKEN: callbackToken,
       },
     });
+
+    rentedResource = { instance_id: instance.instanceId };
 
     const bootingJob = await updateGpuJobIfStatus(job.id, 'renting', {
       instance_id: instance.instanceId,
@@ -551,6 +596,10 @@ export const startVastGpuJob = async ({
       });
     }
   } catch (error) {
+    if (rentedResource) {
+      await cleanupFailedRental(job, rentedResource, error);
+      throw error;
+    }
     await updateGpuJob(job.id, {
       status: 'failed',
       error_message: (
@@ -680,6 +729,7 @@ const startRunpodGpuJob = async ({
         ? buildRecipeBootstrap(recipePlan) + '\n' + buildWorkerOnstart()
         : buildWorkerOnstart();
 
+  let rentedResource: { instance_id?: number; runpodPodId?: string; vultrInstanceId?: string } | undefined;
   try {
     const pod = await createRunpodPod({
       gpuTypeId: candidate.backendId,
@@ -696,12 +746,13 @@ const startRunpodGpuJob = async ({
       terminateAfter: leaseExpiresAt,
     });
 
+    rentedResource = { runpodPodId: pod.id };
+
     const actualHourly = Number(pod.costPerHr);
     if (
       Number.isFinite(actualHourly) &&
       actualHourly > hourlyPrice + 0.0001
     ) {
-      await terminateRunpodPod(pod.id).catch(() => undefined);
       throw new Error(
         'El precio de la GPU cambió antes de reservarla. Nayla canceló la operación para evitar un cargo distinto al confirmado.'
       );
@@ -721,7 +772,6 @@ const startRunpodGpuJob = async ({
       effectiveHourly > profile.maxHourlyUsd ||
       effectiveEstimate > policy.maxJobUsd
     ) {
-      await terminateRunpodPod(pod.id).catch(() => undefined);
       throw new Error(
         'La GPU cambió fuera de los límites de gasto antes de reservarla. Nayla canceló la operación.'
       );
@@ -746,13 +796,17 @@ const startRunpodGpuJob = async ({
     if (bootingJob) {
       job = bootingJob;
     } else {
-      await terminateRunpodPod(pod.id).catch(() => undefined);
+      await terminateRunpodPod(pod.id);
       job = await updateGpuJob(job.id, {
         destroyed_at: new Date().toISOString(),
         metadata: { ...job.metadata, runpodPodId: pod.id },
       });
     }
   } catch (error) {
+    if (rentedResource) {
+      await cleanupFailedRental(job, rentedResource, error);
+      throw error;
+    }
     await updateGpuJob(job.id, {
       status: 'failed',
       error_message: (
@@ -908,6 +962,7 @@ const startVultrGpuJob = async ({
     },
   });
 
+  let rentedResource: { instance_id?: number; runpodPodId?: string; vultrInstanceId?: string } | undefined;
   try {
     const instance = await createVultrGpuInstance({
       planId: target.planId,
@@ -915,6 +970,8 @@ const startVultrGpuJob = async ({
       label,
       userData,
     });
+
+    rentedResource = { vultrInstanceId: instance.id };
 
     const bootingJob = await updateGpuJobIfStatus(job.id, 'renting', {
       status: 'booting',
@@ -934,13 +991,17 @@ const startVultrGpuJob = async ({
     if (bootingJob) {
       job = bootingJob;
     } else {
-      await deleteVultrInstance(instance.id).catch(() => undefined);
+      await deleteVultrInstance(instance.id);
       job = await updateGpuJob(job.id, {
         destroyed_at: new Date().toISOString(),
         metadata: { ...job.metadata, vultrInstanceId: instance.id },
       });
     }
   } catch (error) {
+    if (rentedResource) {
+      await cleanupFailedRental(job, rentedResource, error);
+      throw error;
+    }
     await updateGpuJob(job.id, {
       status: 'failed',
       error_message: (
