@@ -1108,10 +1108,15 @@ export const startComputeGpuJob = async ({
 
   if (videoTicket) {
     if (!profile.backends?.includes('vast')) throw new Error('La GPU no corresponde al motor de video.');
-    // An exact /bundles query, never the broad top-N catalog or another GPU.
+    // A provider-side ID filter can omit offers returned by the standard search.
+    // In either response, accept only the authenticated ID, hardware and rate.
     const account = await getVastAccountSummary();
-    const offers = await searchVastOffers(profile, policy.offerReliabilityMin, videoTicket.offerId);
-    const exact = offers.find((offer) => matchesVastVideoQuote(offer, videoTicket));
+    const direct = await searchVastOffers(profile, policy.offerReliabilityMin, videoTicket.offerId);
+    let exact = direct.find((offer) => matchesVastVideoQuote(offer, videoTicket));
+    if (!exact && direct.length === 0 && Date.now() < videoTicket.expiresAt) {
+      const market = await searchVastOffers(profile, policy.offerReliabilityMin);
+      exact = market.find((offer) => matchesVastVideoQuote(offer, videoTicket));
+    }
     if (!exact) {
       throw new Error('La misma GPU ya no está disponible con las condiciones aprobadas. No se alquiló otra.');
     }

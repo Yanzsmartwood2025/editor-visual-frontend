@@ -78,6 +78,19 @@ it('prices and reserves exactly the approved offer, even if it is missing from t
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offerId: offer.id }));
 });
 
+it('rechecks a live exact match in the standard search when Vast omits the targeted result', async () => {
+  mocks.search.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...offer, id: 999 }, offer]);
+  expect((await start(ticketFor())).status).toBe('booting');
+  expect(mocks.search.mock.calls.map((call) => call[2])).toEqual([offer.id, undefined]);
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offerId: offer.id }));
+});
+
+it('does not accept a different machine or higher rate from the standard search', async () => {
+  mocks.search.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...offer, id: 999 }, { ...offer, dph_total: 0.23 }]);
+  await expect(start(ticketFor())).rejects.toThrow('misma GPU');
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
 it.each([
   ['replacement', { ...offer, id: 54321, dph_total: 0.2 }],
   ['price increase', { ...offer, dph_total: 0.222 }],
