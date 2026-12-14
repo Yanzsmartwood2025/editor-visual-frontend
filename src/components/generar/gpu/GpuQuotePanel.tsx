@@ -6,6 +6,7 @@ import {
 
 export type GenerarGpuQuoteCard = {
   selectionId: string;
+  expiresAt?: string;
   providerName: string;
   gpuName: string;
   gpuRamGb?: number;
@@ -67,7 +68,7 @@ export default function GpuQuotePanel({
       : message;
   if (!confirming) previousProviderName.current = selected?.providerName;
 
-  const deadline = Date.parse(quote.expiresAt || '');
+  const deadline = Date.parse(selected?.expiresAt || quote.expiresAt || '');
   const [, setClock] = useState(0);
   useEffect(() => {
     if (!Number.isFinite(deadline) || deadline <= Date.now()) return;

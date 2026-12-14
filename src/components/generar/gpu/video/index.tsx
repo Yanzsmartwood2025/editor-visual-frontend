@@ -135,7 +135,8 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
     }
   };
   const confirmRental = () => {
-    if (!work.quote || (work.quote.expiresAt && Date.parse(work.quote.expiresAt) <= Date.now())) {
+    const deadline = rentalReview?.expiresAt || work.quote?.expiresAt;
+    if (!work.quote || !rentalReview || (deadline && Date.parse(deadline) <= Date.now())) {
       setRentalReviewId("");
       return;
     }
