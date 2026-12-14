@@ -148,7 +148,16 @@ export const quoteComputeGpuJob = async (
     };
   });
 
-  const recommended = evaluated.find((candidate) => candidate.available) || null;
+  // A higher-step video uses the same model/resolution but benefits from hardware headroom.
+  // Rank eligible cards only; never override price, balance or reliability limits.
+  const qualityFirst = input.workload === 'video' && input.options?.steps === 50;
+  const eligible = evaluated.filter((candidate) => candidate.available);
+  if (qualityFirst) {
+    eligible.sort((a, b) =>
+      Number(b.gpuRamGb || 0) - Number(a.gpuRamGb || 0) ||
+      a.internalEstimatedMaxCost - b.internalEstimatedMaxCost);
+  }
+  const recommended = eligible[0] || null;
   const requested = requestedSelectionId
     ? findComputeTargetBySelectionId(evaluated, requestedSelectionId)
     : null;
