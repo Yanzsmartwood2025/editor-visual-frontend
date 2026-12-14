@@ -200,6 +200,7 @@ export default async function handler(
       });
     }
     if (input.operation === "budget-pilot") {
+      if (!scope.projectId || !scope.threadId) return res.status(404).json({ error: "Abre un proyecto y su chat antes de iniciar la prueba." });
       if (!photo.r2_key) return res.status(404).json({ error: "Guarda una foto propia en el proyecto antes de iniciar la prueba." });
       const job = await startBudgetPilotGpuVideo({
         userId: user.uid, projectId: scope.projectId, threadId: scope.threadId,
