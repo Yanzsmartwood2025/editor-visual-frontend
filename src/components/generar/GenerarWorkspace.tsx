@@ -55,6 +55,7 @@ export default function GenerarWorkspace({
     onClose();
   };
 
+  const videoStudio = engine === 'gpu' && module === 'video';
   const immersiveAudio = engine === 'api' && module === 'audio';
 
   const context: GenerarModuleContext = {
@@ -70,7 +71,7 @@ export default function GenerarWorkspace({
 
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div className="generar-workspace" data-no-edge-swipe role="dialog" aria-modal="true" aria-label="Generar">
+    <div className="generar-workspace" data-nayla-isolate={videoStudio ? "" : undefined} data-no-edge-swipe role="dialog" aria-modal="true" aria-label={videoStudio ? "Nayla Video Studio" : "Generar"}>
       <GenerarStyles />
 
       {!immersiveAudio ? <header className="generar-header">
@@ -87,7 +88,7 @@ export default function GenerarWorkspace({
 
         <div className="generar-header-copy">
           <small>GENERAR</small>
-          <strong>{engine ? (engine === 'api' ? 'NAYLA CLOUD' : 'NAYLA COMPUTE') : 'MOTORES'}</strong>
+          <strong>{videoStudio ? 'VIDEO STUDIO' : engine ? (engine === 'api' ? 'NAYLA CLOUD' : 'NAYLA COMPUTE') : 'MOTORES'}</strong>
         </div>
 
         <button

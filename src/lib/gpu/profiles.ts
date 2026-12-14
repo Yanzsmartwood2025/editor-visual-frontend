@@ -4,6 +4,7 @@ export type GpuProfile = {
   workload: GpuWorkload;
   minGpuRamGb: number;
   minCpuRamGb?: number;
+  cudaWorker?: { minCuda: number; minComputeCap: number; maxComputeCap: number; cpuArch: "amd64" };
   backends?: Array<'vast' | 'runpod' | 'vultr'>;
   diskGb: number;
   maxHourlyUsd: number;

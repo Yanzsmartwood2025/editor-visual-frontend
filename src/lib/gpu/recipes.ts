@@ -59,6 +59,8 @@ export const getGpuRecipePlan = (
     return {
       id: GPU_VIDEO_RECIPE, workload, label: 'Nayla Video · Imagen en movimiento', workerImage,
       profile: { workload, minGpuRamGb: 24, minCpuRamGb: 64, diskGb: 80, maxHourlyUsd: 0.60, maxRuntimeMinutes: 30,
+        // BF16 and the pinned PyTorch 2.4 CUDA 12.4 build: Ampere through Hopper, not Blackwell.
+        cudaWorker: { minCuda: 12.4, minComputeCap: 800, maxComputeCap: 900, cpuArch: 'amd64' },
         outputExtension: 'mp4', outputContentType: 'video/mp4', workerImage, backends: ['vast'] },
       minInputs: 1, maxInputs: 1,
       bootstrapScript: [

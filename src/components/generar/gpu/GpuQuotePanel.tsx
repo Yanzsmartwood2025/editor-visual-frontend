@@ -54,8 +54,8 @@ export default function GpuQuotePanel({
 }) {
   const selected =
     quote.cards?.find((card) => card.selectionId === selectedId) ||
-    quote.cards?.find((card) => card.selected) ||
     null;
+  const list = useRef<HTMLDivElement>(null);
   const previousProviderName = useRef<string | undefined>(undefined);
   const staleSelectionReason = 'La tarjeta seleccionada ya no está disponible. Elige otra de la lista actualizada.';
   const displayedMessage =
@@ -64,7 +64,7 @@ export default function GpuQuotePanel({
       : message;
   if (!confirming) previousProviderName.current = selected?.providerName;
 
-  const canConfirm = Boolean(selectedId && (selected ? selected.available : quote.available));
+  const canConfirm = Boolean(selectedId && (quote.cards?.length ? selected?.available : quote.available));
 
   return (
     <div className="generar-gpu-quote">
@@ -79,7 +79,10 @@ export default function GpuQuotePanel({
         .generar-gpu-inline-confirm{display:grid;grid-template-columns:1fr;gap:7px;margin:0 3px 4px;padding:10px;border-radius:13px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.035);box-shadow:0 8px 22px rgba(0,0,0,.28)}
         .generar-gpu-inline-confirm button{width:100%;min-height:45px}
         .generar-gpu-selected-copy{color:#aeb4b9;font-size:.62rem;line-height:1.4;text-align:center}
-        @media(max-width:520px){.generar-gpu-card.active{transform:translateY(-3px) scale(1.006)}}
+        .generar-gpu-card.active{outline:3px solid white;outline-offset:-4px;transform:none!important}
+        .generar-gpu-card-list{max-height:min(45dvh,420px);overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+        .generar-gpu-inline-confirm{position:sticky;bottom:0;z-index:4;background:#101216}
+        @media(max-width:520px){.generar-gpu-card.active{transform:none!important}}
       `}</style>
 
       <div className="generar-gpu-quote-head">
@@ -97,8 +100,8 @@ export default function GpuQuotePanel({
             <span className="alternative"><i /> Ámbar · alternativa</span>
             <span className="unavailable"><i /> Gris · no elegible</span>
           </div>
-          <div className="generar-gpu-card-list">
-          {quote.cards.map((card) => {
+          <div className="generar-gpu-card-list" ref={list}>
+          {[...quote.cards].sort((a,b) => Number(b.selectionId === selectedId) - Number(a.selectionId === selectedId) || Number(b.recommended) - Number(a.recommended)).map((card) => {
             const active = card.selectionId === selectedId;
             const tone = getComputeCardTone(card);
             const toneLabel =
@@ -109,7 +112,7 @@ export default function GpuQuotePanel({
                 <button
                   type="button"
                   className={`generar-gpu-card glass-glow-button is-${tone} ${active ? 'active' : ''}`}
-                  onClick={() => onSelect(card.selectionId)}
+                  onClick={() => { onSelect(card.selectionId); list.current?.scrollTo(0, 0); }}
                   disabled={!card.available || confirming}
                   aria-pressed={active}
                 >
@@ -117,7 +120,7 @@ export default function GpuQuotePanel({
                     <span className="generar-gpu-card-heading">
                       <strong>{card.gpuName}</strong>
                       <span className="generar-gpu-card-badges">
-                        <span className={`generar-gpu-status is-${tone}`}>{toneLabel}</span>
+                        <span className={`generar-gpu-status is-${tone}`}>{active ? 'SELECCIONADA · ' : ''}{toneLabel}</span>
                         <span className="generar-gpu-provider" title="Proveedor">{card.providerName}</span>
                       </span>
                     </span>
@@ -131,21 +134,7 @@ export default function GpuQuotePanel({
                     <small>tope ~{money(card.estimatedMaxCost)}</small>
                   </span>
                 </button>
-                {active && card.available && (
-                  <div className="generar-gpu-inline-confirm">
-                    <div className="generar-gpu-selected-copy">
-                      {card.gpuName} seleccionada · se verificará precio y disponibilidad una vez más antes de alquilarla.
-                    </div>
-                    <button
-                      type="button"
-                      className="generar-primary-action glass-glow-button"
-                      onClick={onConfirm}
-                      disabled={!canConfirm || confirming}
-                    >
-                      {confirming ? 'VERIFICANDO…' : 'CONFIRMAR GPU'}
-                    </button>
-                  </div>
-                )}
+
               </div>
             );
           })}
@@ -158,6 +147,14 @@ export default function GpuQuotePanel({
         </div>
       )}
 
+      {selected?.available && (
+        <div className="generar-gpu-inline-confirm" aria-live="polite">
+          <div className="generar-gpu-selected-copy">{selected.gpuName} · {selected.providerName} · {money(selected.hourlyPrice)}/h · máximo estimado {money(selected.estimatedMaxCost)}</div>
+          <button type="button" className="generar-primary-action glass-glow-button" style={{background:'#fff',color:'#08090b',fontWeight:900}} onClick={onConfirm} disabled={!canConfirm || confirming}>
+            {confirming ? 'VERIFICANDO Y RESERVANDO…' : 'EJECUTAR'}
+          </button>
+        </div>
+      )}
       <div className="generar-gpu-quote-note">
         La tarjeta se vuelve a verificar justo antes de reservar. Si cambia el precio o deja de estar disponible, podrás elegir otra.
       </div>

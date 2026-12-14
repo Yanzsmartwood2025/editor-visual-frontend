@@ -27,9 +27,7 @@ import { resolveGpuExecutionPlan } from './planner';
 import {
   createVastInstance,
   destroyVastInstance,
-  getVastAccountSummary,
   getVastInstance,
-  searchVastOffers,
 } from './vastApi';
 import {
   sanitizeNaylaPublicText,
@@ -39,7 +37,6 @@ import {
 import {
   createComputeTargetSelectionId,
   findComputeTargetBySelectionId,
-  findOfferByComputeSelectionId,
 } from './selection';
 import { getComputeCatalog, type ComputeCandidate } from './computeCatalog';
 import {
@@ -115,6 +112,7 @@ const destroyComputeInstance = async (job: GpuJobRow): Promise<void> => {
     const podId = getRunpodPodId(job);
     if (!podId) return;
     await terminateRunpodPod(podId);
+    if (await getRunpodPod(podId)) throw new Error("La GPU de RunPod todavía existe; se reintentará la eliminación.");
     return;
   }
 
@@ -122,11 +120,13 @@ const destroyComputeInstance = async (job: GpuJobRow): Promise<void> => {
     const instanceId = getVultrInstanceId(job);
     if (!instanceId) return;
     await deleteVultrInstance(instanceId);
+    if (await getVultrInstance(instanceId)) throw new Error("La GPU de Vultr todavía existe; se reintentará la eliminación.");
     return;
   }
 
   if (job.instance_id) {
     await destroyVastInstance(job.instance_id);
+    if (await getVastInstance(job.instance_id)) throw new Error("La GPU de Vast todavía existe; se reintentará la eliminación.");
   }
 };
 
@@ -347,6 +347,7 @@ export const cleanupExpiredComputeJobs = async () => {
 
   for (let job of expired) {
     if (!hasComputeInstance(job)) continue;
+    const previousStatus = job.status;
     const session = getVideoSession(job);
     if (session) {
       const terminalStatus = session.phase === 'idle' ? 'completed' : job.metadata?.terminalStatus === 'failed' ? 'failed' : job.status === 'cleanup_pending' ? job.metadata?.terminalStatus : 'expired';
@@ -365,7 +366,8 @@ export const cleanupExpiredComputeJobs = async () => {
           : (job.status === 'cleanup_pending' || getVideoSession(job)?.phase === 'idle') &&
             (requestedTerminal === 'completed' || requestedTerminal === 'failed')
             ? requestedTerminal
-            : 'expired';
+            : previousStatus === 'completed' || previousStatus === 'failed' || previousStatus === 'cancelled'
+              ? previousStatus : 'expired';
 
       await updateGpuJob(job.id, {
         status: terminalStatus,
@@ -402,12 +404,14 @@ export const startVastGpuJob = async ({
   threadId,
   input,
   appBaseUrl,
+  candidate,
 }: {
   userId: string;
   projectId?: string;
   threadId?: string;
   input: GpuJobInput;
   appBaseUrl: string;
+  candidate: ComputeCandidate;
 }) => {
   const baseUrl = normalizeAppBaseUrl(appBaseUrl);
   const { profile, recipePlan, workerImage } = resolveGpuExecutionPlan(input);
@@ -432,18 +436,13 @@ export const startVastGpuJob = async ({
     );
   }
 
-  const [account, offers] = await Promise.all([
-    getVastAccountSummary(),
-    searchVastOffers(profile, policy.offerReliabilityMin),
-  ]);
-
-  const offer = findOfferByComputeSelectionId(offers, input.computeSelectionId);
-  if (!offer) {
-    throw new Error(
-      input.computeSelectionId
-        ? 'La GPU seleccionada ya no está disponible. Vuelve a cotizar y elige otra tarjeta.'
-        : 'No encontré una GPU compatible para ' + input.workload + '.'
-    );
+  // startComputeGpuJob just checked the signed exact offer against the live catalog.
+  // Use that same snapshot; the provider's reservation request is the final availability check.
+  const offer = candidate.raw as import('./vastApi').VastOffer;
+  const account = { balance: candidate.balanceUsd };
+  if (candidate.backend !== 'vast' || !offer.id ||
+      createComputeTargetSelectionId(candidate) !== input.computeSelectionId) {
+    throw new Error('La selección GPU no coincide con la oferta verificada.');
   }
 
   const hourlyPrice = Number(offer.dph_total);
@@ -589,7 +588,7 @@ export const startVastGpuJob = async ({
     } else {
       // El worker pudo terminar durante los pocos milisegundos entre crear la
       // instancia y guardar su ID. No revivimos el job: destruimos la GPU ya.
-      await destroyVastInstance(instance.instanceId);
+      await destroyComputeInstance({ ...job, instance_id: instance.instanceId });
       job = await updateGpuJob(job.id, {
         instance_id: instance.instanceId,
         destroyed_at: new Date().toISOString(),
@@ -796,7 +795,7 @@ const startRunpodGpuJob = async ({
     if (bootingJob) {
       job = bootingJob;
     } else {
-      await terminateRunpodPod(pod.id);
+      await destroyComputeInstance({ ...job, metadata: { ...job.metadata, runpodPodId: pod.id } });
       job = await updateGpuJob(job.id, {
         destroyed_at: new Date().toISOString(),
         metadata: { ...job.metadata, runpodPodId: pod.id },
@@ -991,7 +990,7 @@ const startVultrGpuJob = async ({
     if (bootingJob) {
       job = bootingJob;
     } else {
-      await deleteVultrInstance(instance.id);
+      await destroyComputeInstance({ ...job, metadata: { ...job.metadata, vultrInstanceId: instance.id } });
       job = await updateGpuJob(job.id, {
         destroyed_at: new Date().toISOString(),
         metadata: { ...job.metadata, vultrInstanceId: instance.id },
@@ -1029,6 +1028,9 @@ export const startComputeGpuJob = async ({
   appBaseUrl: string;
 }) => {
   const { profile, workerImage } = resolveGpuExecutionPlan(input);
+  if (input.recipe === GPU_VIDEO_RECIPE && !input.computeSelectionId) {
+    throw new Error('Primero confirma una cotización GPU.');
+  }
   const policy = getGpuBudgetPolicy();
 
   if (!workerImage) {
@@ -1066,6 +1068,7 @@ export const startComputeGpuJob = async ({
   const isAllowed = (candidate: ComputeCandidate) => {
     const estimate = estimatedFor(candidate);
     return (
+      Number.isFinite(candidate.hourlyPrice) && candidate.hourlyPrice > 0 &&
       candidate.hourlyPrice <= profile.maxHourlyUsd &&
       estimate <= policy.maxJobUsd &&
       candidate.balanceUsd - estimate >= policy.minBalanceReserveUsd
@@ -1103,6 +1106,7 @@ export const startComputeGpuJob = async ({
       threadId,
       input: exactInput,
       appBaseUrl,
+      candidate: selected,
     });
   }
 
@@ -1547,17 +1551,12 @@ export const getGpuJobStatusForUser = async ({
       );
 
       if (stopped) {
-        const now = new Date();
-        job = await updateGpuJob(job.id, {
-          status: 'failed',
-          error_message:
-            'La GPU terminó antes de que el worker confirmara el resultado. Nayla activó la limpieza.',
-          completed_at: now.toISOString(),
-          destroyed_at: now.toISOString(),
-          runtime_cost_estimate: computeRuntimeCost(job, now),
-          metadata: runtimeMetadata,
-        });
-        return publicJob(job);
+        // A stopped pod can still bill its local storage. Keep the ID until
+        // termination is followed by a successful absence check.
+        await cleanupFailedRental(job, { runpodPodId: podId }, new Error(
+          'La GPU terminó antes de que el worker confirmara el resultado.',
+        ));
+        return publicJob((await getGpuJobForUser(jobId, userId)) || job);
       }
 
       if (
@@ -1631,7 +1630,7 @@ export const getGpuJobStatusForUser = async ({
         const now = new Date();
         let destroyedAt: string | null = null;
         try {
-          await deleteVultrInstance(instanceId);
+          await destroyComputeInstance(job);
           destroyedAt = new Date().toISOString();
         } catch (destroyError) {
           console.error('[gpu] No se pudo destruir una GPU detenida:', destroyError);

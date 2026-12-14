@@ -2,6 +2,14 @@ export default function VideoStyles() {
   return (
     <style>{`
 .gpu-video-layout{max-width:1200px!important;width:100%;margin:auto}
+.gpu-video-mode{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;margin:0 0 16px;padding:12px 14px;border:1px solid #777;border-radius:14px;background:#17191d;color:#fff}
+.gpu-video-mode span{font-size:.75rem;color:#bdc4cd}
+.gpu-video-modes{margin-top:20px}
+.gpu-video-modes summary{cursor:pointer}
+.gpu-video-modes ul{margin:12px 0 0;list-style:none;padding:0;display:grid;gap:8px}
+.gpu-video-modes li{min-width:0;display:flex;flex-wrap:wrap;gap:5px 12px;border:1px solid #30343b;border-radius:10px;padding:10px 12px}
+.gpu-video-modes li span{flex:1 1 220px;color:#b6bdc5;font-size:12px}
+.gpu-video-modes li small{letter-spacing:.07em}
 .gpu-video-columns{display:grid;grid-template-columns:minmax(240px,.8fr) minmax(0,1.2fr);gap:20px;align-items:start}
 .gpu-video-source,.gpu-video-form{display:flex;flex-direction:column;gap:14px;min-width:0}
 .gpu-video-reference{width:100%;height:320px;object-fit:contain;background:rgba(0,0,0,.25);border-radius:18px}

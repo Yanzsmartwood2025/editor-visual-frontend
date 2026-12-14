@@ -190,7 +190,9 @@ export const listExpiredGpuJobs = async (limit = 20): Promise<GpuJobRow[]> => {
   const { data, error } = await supabase
     .from('gpu_jobs')
     .select('*')
-    .in('status', [...ACTIVE_GPU_STATUSES])
+    .in('status', [...ACTIVE_GPU_STATUSES, 'completed', 'failed', 'cancelled'])
+    .is('destroyed_at', null)
+    .or('instance_id.not.is.null,metadata->>runpodPodId.not.is.null,metadata->>vultrInstanceId.not.is.null')
     .lt('lease_expires_at', new Date().toISOString())
     .order('lease_expires_at', { ascending: true })
     .limit(limit);

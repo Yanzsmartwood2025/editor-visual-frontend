@@ -23,7 +23,7 @@ vi.mock('../lib/gpu/jobStore', async (original) => ({
 
 vi.mock('../lib/gpu/vastApi', async (original) => ({
   ...(await original<any>()),
-  destroyVastInstance: state.destroy,
+  destroyVastInstance: state.destroy, getVastInstance: async () => null,
 }));
 
 vi.mock('../lib/r2', () => ({

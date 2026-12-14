@@ -96,6 +96,19 @@ export const getVastAccountSummary = async () => {
   };
 };
 
+export const supportsVastWorker = (offer: VastOffer, profile: GpuProfile) => {
+  const worker = profile.cudaWorker;
+  if (!worker) return true;
+  const computeCap = Number(offer.compute_cap);
+  return Number(offer.cuda_max_good) >= worker.minCuda &&
+    computeCap >= worker.minComputeCap && computeCap <= worker.maxComputeCap &&
+    offer.cpu_arch === worker.cpuArch &&
+    Number(offer.num_gpus) === 1 &&
+    Number(offer.gpu_ram) >= profile.minGpuRamGb * 1000 &&
+    Number(offer.cpu_ram) >= (profile.minCpuRamGb || 0) * 1000 &&
+    Number(offer.disk_space) >= profile.diskGb;
+};
+
 export const searchVastOffers = async (
   profile: GpuProfile,
   minReliability = 0.95
@@ -110,6 +123,11 @@ export const searchVastOffers = async (
     gpu_ram: { gte: profile.minGpuRamGb * 1000 },
     disk_space: { gte: profile.diskGb },
     ...(profile.minCpuRamGb ? { cpu_ram: { gte: profile.minCpuRamGb * 1000 } } : {}),
+    ...(profile.cudaWorker ? {
+      cpu_arch: { eq: profile.cudaWorker.cpuArch },
+      cuda_max_good: { gte: profile.cudaWorker.minCuda },
+      compute_cap: { gte: profile.cudaWorker.minComputeCap, lte: profile.cudaWorker.maxComputeCap },
+    } : {}),
     reliability: { gte: minReliability },
     order: [
       ['dph_total', 'asc'],
@@ -126,7 +144,8 @@ export const searchVastOffers = async (
 
   return (payload.offers || [])
     .filter((offer) => Number.isFinite(Number(offer.id)))
-    .filter((offer) => Number.isFinite(Number(offer.dph_total)))
+    .filter((offer) => Number.isFinite(Number(offer.dph_total)) && Number(offer.dph_total) > 0)
+    .filter((offer) => supportsVastWorker(offer, profile))
     .sort((a, b) => Number(a.dph_total) - Number(b.dph_total));
 };
 
@@ -174,11 +193,19 @@ export const createVastInstance = async ({
 };
 
 export const getVastInstance = async (instanceId: number) => {
-  const payload = await vastRequest<{ instances?: Record<string, unknown> | null }>(
-    `/instances/${instanceId}/?owner=me`,
-    { method: 'GET' }
-  );
-  return payload.instances || null;
+  try {
+    const payload = await vastRequest<{ instances?: Record<string, unknown> | Record<string, unknown>[] | null }>(
+      `/instances/${instanceId}/?owner=me`,
+      { method: 'GET' }
+    );
+    if (payload.instances === null) return null;
+    if (Array.isArray(payload.instances)) return payload.instances.find(row => Number(row.id) === instanceId) ?? null;
+    if (payload.instances && typeof payload.instances === 'object') return payload.instances;
+    throw new Error('Vast no devolvió un estado verificable de la instancia.');
+  } catch (error) {
+    if ((error as Error & { status?: number }).status === 404) return null;
+    throw error;
+  }
 };
 
 export const destroyVastInstance = async (instanceId: number): Promise<void> => {

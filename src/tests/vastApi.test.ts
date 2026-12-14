@@ -89,6 +89,38 @@ describe('Vast API adapter', () => {
     expect(offers.map((offer) => offer.id)).toEqual([1, 2]);
   });
 
+  it('filters driver, compute architecture, CPU architecture and capacity for the pinned Wan worker', async () => {
+    process.env.VAST_API_KEY = 'vast-secret';
+    const valid = { id: 1, num_gpus: 1, dph_total: 0.4, compute_cap: 890, cuda_max_good: 12.4, cpu_arch: 'amd64', gpu_ram: 24000, cpu_ram: 64000, disk_space: 80 };
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      const body = JSON.parse(init.body);
+      expect(body.compute_cap).toEqual({ gte: 800, lte: 900 });
+      expect(body.cuda_max_good).toEqual({ gte: 12.4 });
+      return Response.json({ offers: [
+        valid, { ...valid, id: 2, compute_cap: 1200 }, { ...valid, id: 3, cuda_max_good: 12.2 },
+        { ...valid, id: 4, cpu_arch: 'aarch64' }, { ...valid, id: 5, gpu_ram: 16000 },
+        { ...valid, id: 6, cpu_ram: 32000 }, { ...valid, id: 7, disk_space: 70 },
+        { ...valid, id: 8, compute_cap: undefined }, { ...valid, id: 9, dph_total: 0 },
+        { ...valid, id: 10, num_gpus: 2 }, { ...valid, id: 11, num_gpus: undefined },
+      ] });
+    }));
+    const { getGpuRecipePlan } = await import('../lib/gpu/recipes');
+    const profile = getGpuRecipePlan('video', 'wan22-image-to-video')!.profile;
+    expect((await searchVastOffers(profile)).map(offer => offer.id)).toEqual([1]);
+  });
+
+  it('treats an explicit Vast 404 as absent, but not malformed data or API failures', async () => {
+    process.env.VAST_API_KEY = 'vast-secret';
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(getVastInstance(42)).resolves.toBeNull();
+    await expect(getVastInstance(42)).rejects.toThrow('no devolvió un estado verificable');
+    await expect(getVastInstance(42)).rejects.toThrow('503');
+  });
+
   it('reads Vast runtime status for startup diagnostics', async () => {
     process.env.VAST_API_KEY = 'vast-secret';
 

@@ -19,7 +19,7 @@ vi.mock('../lib/gpu/videoSession', async (original) => ({
  },
 }));
 vi.mock('../lib/r2',()=>({createR2StorageUrl:()=> 'https://storage.example/video.mp4',headR2Object:async()=>({contentLength:5000,contentType:'video/mp4'}),createR2PresignedGetUrl:()=>({url:'https://storage.example/read'}),createR2PresignedPutUrl:()=>({uploadUrl:'https://storage.example/write',key:'output',contentType:'video/mp4'})}));
-vi.mock('../lib/gpu/vastApi',async(original)=>({...await original<any>(),destroyVastInstance:state.destroy}));
+vi.mock('../lib/gpu/vastApi',async(original)=>({...await original<any>(),destroyVastInstance:state.destroy,getVastInstance: async () => null}));
 const token='test-token';
 beforeEach(()=>{
  vi.clearAllMocks();

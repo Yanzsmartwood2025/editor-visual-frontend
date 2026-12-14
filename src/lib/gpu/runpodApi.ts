@@ -263,7 +263,9 @@ export const getRunpodPod = async (podId: string): Promise<RunpodPod | null> => 
     `,
     { input: { podId } }
   );
-  return data.pod || null;
+  if (data.pod === null) return null;
+  if (!data.pod?.id) throw new Error('RunPod no devolvió un estado verificable de la GPU.');
+  return data.pod;
 };
 
 export const terminateRunpodPod = async (podId: string): Promise<void> => {

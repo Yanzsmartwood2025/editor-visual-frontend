@@ -9,6 +9,7 @@ import {
 import GpuQuotePanel from "../GpuQuotePanel";
 import useGpuVideo from "./useGpuVideo";
 import VideoStyles from "./VideoStyles";
+import { buildVideoPrompt, cameraDirections, videoStudioModes } from "../../../../lib/gpu/videoStudio";
 const stages: Record<string, string> = {
   renting: "Reservando GPU",
   booting: "Preparando el motor",
@@ -30,7 +31,8 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
   } = context;
   const [uploads, setUploads] = useState<GenerarMediaItem[]>([]);
   const [sourceId, setSourceId] = useState("");
-  const [prompt, setPrompt] = useState("Plano fijo, movimiento corporal natural, conservar rostro, ropa, encuadre y fondo de la fotografía.");
+  const [prompt, setPrompt] = useState("Movimiento corporal natural. Conservar el rostro, el cabello, la ropa y el fondo de la fotografía.");
+  const [camera, setCamera] = useState<keyof typeof cameraDirections>("fixed");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [options, setOptions] = useState<GpuVideoOptions>(() =>
     gpuVideoOptionsSchema.parse({ steps: 50 }),
@@ -110,11 +112,15 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
       <VideoStyles />
       <div className="generar-stage-inner gpu-video-layout">
         <div className="generar-stage-heading">
-          <span className="generar-eyebrow">NAYLA COMPUTE · VIDEO</span>
-          <h2>Dale movimiento a tu imagen</h2>
+          <span className="generar-eyebrow">NAYLA COMPUTE</span>
+          <h2>Nayla Video Studio</h2>
           <p>
-            Sube una foto, elige la calidad y Nayla buscará una GPU compatible automáticamente. Puedes cambiar el movimiento si lo deseas. No se alquila nada sin tu confirmación.
+            Sube una foto, describe el movimiento y elige la calidad. Nayla te muestra GPUs compatibles antes de cobrarte nada.
           </p>
+        </div>
+        <div className="gpu-video-mode" aria-label="Modo de video seleccionado">
+          <strong>Fotografía a video</strong>
+          <span>Wan 2.2 TI2V 5B · sin audio</span>
         </div>
         <div className="gpu-video-columns">
           <div className="generar-glass-panel gpu-video-source">
@@ -186,27 +192,6 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="La cámara se acerca lentamente. La protagonista mira hacia la luz y su cabello se mueve con una brisa suave…"
             />
-            <div className="gpu-video-presets" aria-label="Ideas de movimiento">
-              {[
-                "Acercamiento lento",
-                "Cámara lateral suave",
-                "Plano fijo, movimiento natural",
-              ].map((text) => (
-                <button
-                  type="button"
-                  className="glass-glow-button"
-                  key={text}
-                  disabled={frozen}
-                  onClick={() =>
-                    setPrompt((old) =>
-                      (old + (old ? ". " : "") + text).slice(0, 1500),
-                    )
-                  }
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
             <div className="gpu-video-fields">
               <label>
                 Formato
@@ -238,6 +223,35 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 </select>
               </label>
               <label>
+                Calidad
+                <select
+                  disabled={frozen}
+                  value={options.steps}
+                  onChange={(e) =>
+                    change({ steps: Number(e.target.value) as 30 | 50 })
+                  }
+                >
+                  <option value={30}>Rápida</option>
+                  <option value={50}>Alta</option>
+                </select>
+              </label>
+              <label>
+                Movimiento de cámara
+                <select disabled={frozen} value={camera} onChange={(event) => {
+                  setCamera(event.target.value as keyof typeof cameraDirections);
+                  work.clearQuote();
+                }}>
+                  <option value="fixed">Cámara fija</option>
+                  <option value="push">Acercamiento lento</option>
+                  <option value="lateral">Desplazamiento lateral</option>
+                  <option value="free">Según el prompt</option>
+                </select>
+              </label>
+            </div>
+            <small>1 resultado por generación. El movimiento de cámara es una indicación para el modelo.</small>
+            <details className="gpu-video-advanced">
+              <summary>Opciones avanzadas</summary>
+              <label>
                 Encuadre
                 <select
                   disabled={frozen}
@@ -254,22 +268,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   </option>
                 </select>
               </label>
-              <label>
-                Calidad de procesamiento
-                <select
-                  disabled={frozen}
-                  value={options.steps}
-                  onChange={(e) =>
-                    change({ steps: Number(e.target.value) as 30 | 50 })
-                  }
-                >
-                  <option value={30}>Rápida · 30 pasos</option>
-                  <option value={50}>Alta · 50 pasos</option>
-                </select>
-              </label>
-            </div>
-            <details className="gpu-video-advanced">
-              <summary>Opciones avanzadas</summary>
+
               <label>
                 Evitar en el video
                 <textarea
@@ -333,7 +332,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 onClick={() =>
                   void (work.idle ? work.continueWork : work.prepare)({
                     mediaId: source!.id,
-                    prompt: prompt.trim(),
+                    prompt: buildVideoPrompt(prompt, camera),
                     options,
                   })
                 }
@@ -360,6 +359,18 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
             )}
           </div>
         </div>
+        <details className="generar-glass-panel gpu-video-modes">
+          <summary>Otras formas de generar video</summary>
+          <ul>
+            {videoStudioModes.filter((mode) => !mode.enabled).map((mode) => (
+              <li key={mode.id}>
+                <strong>{mode.label}</strong>
+                <span>{mode.detail}</span>
+                <small>NO DISPONIBLE</small>
+              </li>
+            ))}
+          </ul>
+        </details>
         {(work.error || localError) && (
           <div className="generar-status-card error" role="alert">
             {localError || work.error}
@@ -394,7 +405,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                     document.getElementById("gpu-video-prompt")?.focus()
                   }
                 >
-                  NO, PREPARAR OTRO VIDEO
+                  NO, GENERAR OTRO VIDEO
                 </button>
                 <p>
                   {work.job.videoSession?.canContinue

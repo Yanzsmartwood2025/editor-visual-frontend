@@ -1,6 +1,7 @@
 export default function GenerarStyles() {
   return (
     <style jsx global>{`
+      body:has(> [data-nayla-isolate]) > #__next { visibility: hidden; }
       .generar-workspace {
         position: fixed;
         inset: 0;

@@ -938,7 +938,8 @@ export const getVultrInstance = async (
       '/instances/' + encodeURIComponent(instanceId),
       { method: 'GET' }
     );
-    return data.instance || null;
+    if (!data.instance?.id) throw new Error('Vultr no devolvió un estado verificable de la GPU.');
+    return data.instance;
   } catch (error) {
     const status = (error as Error & { status?: number }).status;
     if (status === 404) return null;
