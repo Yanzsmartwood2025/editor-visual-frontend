@@ -1,11 +1,11 @@
-import { GPU_VIDEO_RECIPE } from './videoContract';
+import { GPU_SPEECH_VIDEO_RECIPE, GPU_VIDEO_RECIPE } from './videoContract';
 import type { GpuProfile, GpuWorkload } from './profiles';
 
 export type GpuRecipePlan = {
   id: string;
   workload: GpuWorkload;
   label: string;
-  workerImage: string;
+  workerImage?: string;
   profile: GpuProfile;
   bootstrapScript?: string;
   minInputs: number;
@@ -54,6 +54,29 @@ export const getGpuRecipePlan = (
   workload: GpuWorkload,
   recipe?: string
 ): GpuRecipePlan | null => {
+  if (workload === 'video' && recipe === GPU_SPEECH_VIDEO_RECIPE) {
+    const image = process.env.NAYLA_WAN_S2V_WORKER_IMAGE?.trim();
+    const hourly = Number(process.env.NAYLA_WAN_S2V_MAX_HOURLY_USD);
+    const jobCap = Number(process.env.NAYLA_WAN_S2V_MAX_JOB_USD);
+    const validBudget = Number.isFinite(hourly) && hourly > 0 && hourly <= 10 &&
+      Number.isFinite(jobCap) && jobCap > 0 && jobCap <= 10;
+    // Require an immutable image with its own authorized cost limits. Never
+    // fall back to the generic video image, or deploy mutable model code.
+    const workerImage = image && /^ghcr\.io\/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$/.test(image) &&
+      validBudget && process.env.CRON_SECRET?.trim() && process.env.NAYLA_WAN_S2V_ENABLED === 'true'
+      ? image : undefined;
+    return {
+      id: GPU_SPEECH_VIDEO_RECIPE, workload, label: 'Wan 2.2 S2V 14B · Foto + audio', workerImage,
+      profile: {
+        workload, minGpuRamGb: 80, minCpuRamGb: 96, diskGb: 120,
+        maxHourlyUsd: validBudget ? hourly : 0, maxJobUsd: validBudget ? jobCap : 0, maxRuntimeMinutes: 45,
+        cudaWorker: { minCuda: 12.4, minComputeCap: 800, maxComputeCap: 900, cpuArch: 'amd64' },
+        qualifiedGpuNames: /^(?:NVIDIA[ _-]+)?(?:A100|H100|H200)(?:[ _-]|$)/i,
+        outputExtension: 'mp4', outputContentType: 'video/mp4', workerImage, backends: ['vast'],
+      },
+      minInputs: 2, maxInputs: 2,
+    };
+  }
   if (workload === 'video' && recipe === GPU_VIDEO_RECIPE) {
     const workerImage = 'pytorch/pytorch:2.4.0-cuda12.4-cudnn9-runtime';
     return {

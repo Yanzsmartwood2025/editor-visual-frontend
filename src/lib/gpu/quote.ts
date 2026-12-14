@@ -12,6 +12,7 @@ import { getComputeProviderLabel } from './presentation';
 import {
   createComputeTargetSelectionId,
   findComputeTargetBySelectionId,
+  computeSelectionScope,
 } from './selection';
 import {
   sanitizeNaylaPublicText,
@@ -109,6 +110,7 @@ export const quoteComputeGpuJob = async (
     minReliability: policy.offerReliabilityMin,
   });
 
+  const selectionScope = computeSelectionScope(input, profile, policy);
   const nominalRuntimeMinutes = profile.maxRuntimeMinutes + policy.bootGraceMinutes;
 
   const evaluated: EvaluatedCandidate[] = catalog.candidates.map((candidate) => {
@@ -125,7 +127,7 @@ export const quoteComputeGpuJob = async (
     let unavailableReason: string | undefined;
     if (candidate.hourlyPrice > profile.maxHourlyUsd) {
       unavailableReason = 'Supera el límite por hora configurado para este tipo de trabajo.';
-    } else if (internalEstimatedMaxCost > policy.maxJobUsd) {
+    } else if (internalEstimatedMaxCost > (profile.maxJobUsd ?? policy.maxJobUsd)) {
       unavailableReason = 'Supera el tope de gasto configurado para un solo trabajo.';
     } else if (
       candidate.balanceUsd - internalEstimatedMaxCost <
@@ -136,7 +138,7 @@ export const quoteComputeGpuJob = async (
 
     return {
       ...candidate,
-      selectionId: createComputeTargetSelectionId(candidate),
+      selectionId: createComputeTargetSelectionId(candidate, selectionScope),
       internalEstimatedMaxCost,
       publicHourlyPrice: toNaylaComputeHourlyPrice(candidate.hourlyPrice),
       publicEstimatedMaxCost: toNaylaComputeEstimatedPrice(
@@ -159,7 +161,7 @@ export const quoteComputeGpuJob = async (
   }
   const recommended = eligible[0] || null;
   const requested = requestedSelectionId
-    ? findComputeTargetBySelectionId(evaluated, requestedSelectionId)
+    ? findComputeTargetBySelectionId(evaluated, requestedSelectionId, selectionScope)
     : null;
 
   if (requestedSelectionId && !requested) {

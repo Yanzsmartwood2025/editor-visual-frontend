@@ -1,4 +1,4 @@
-import { GPU_VIDEO_RECIPE, validateGpuVideoInput } from './videoContract';
+import { GPU_SPEECH_VIDEO_RECIPE, isGpuVideoRecipe, validateGpuVideoInput } from './videoContract';
 import { getGpuProfile, type GpuWorkload } from './profiles';
 import {
   getGpuRecipePlan,
@@ -12,6 +12,7 @@ export type GpuExecutionInput = {
   prompt?: string;
   inputUrls?: string[];
   options?: Record<string, unknown>;
+  ownedVideoInputs?: true;
 };
 
 export type ResolvedGpuExecutionPlan = {
@@ -23,7 +24,10 @@ export type ResolvedGpuExecutionPlan = {
 export const resolveGpuExecutionPlan = (
   input: GpuExecutionInput
 ): ResolvedGpuExecutionPlan => {
-  if (input.recipe === GPU_VIDEO_RECIPE) {
+  if (isGpuVideoRecipe(input.recipe)) {
+    if (input.recipe === GPU_SPEECH_VIDEO_RECIPE && !input.ownedVideoInputs) {
+      throw new Error('Selecciona una foto y audio propios desde el estudio de video.');
+    }
     if (input.workload !== 'video') throw new Error('La receta requiere video.');
     validateGpuVideoInput(input);
   }
@@ -38,7 +42,7 @@ export const resolveGpuExecutionPlan = (
     ? {
         ...recipePlan.profile,
         // Una receta nunca puede relajar el tope global configurado.
-        maxHourlyUsd: Math.min(
+        maxHourlyUsd: input.recipe === GPU_SPEECH_VIDEO_RECIPE ? recipePlan.profile.maxHourlyUsd : Math.min(
           recipePlan.profile.maxHourlyUsd,
           genericProfile.maxHourlyUsd
         ),

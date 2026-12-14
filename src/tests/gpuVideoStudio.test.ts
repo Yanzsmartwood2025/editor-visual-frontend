@@ -8,6 +8,13 @@ describe('GPU Video Studio', () => {
     expect(videoStudioModes.filter((mode) => mode.enabled).map((mode) => mode.id)).toEqual(['image']);
     expect(videoStudioModes.find((mode) => mode.id === 'sing')?.enabled).toBe(false);
   });
+  it('gates singing quotes on the server capability and requires a complete MP3 selection', () => {
+    const studio = source('../components/generar/gpu/video/index.tsx');
+    const hook = source('../components/generar/gpu/video/useGpuVideo.ts');
+    expect(studio).toContain('!work.photoAudioReady || !soundtrack || audioTooShort');
+    expect(studio).toContain('mode: "photo-audio" as const, audioMediaId: soundtrack!.id');
+    expect(hook).toContain('result.capabilities?.photoAudio === true');
+  });
   it('adds one camera direction without changing the input or exceeding the worker prompt limit', () => {
     expect(buildVideoPrompt('  Canta con el micrófono  ', 'free')).toBe('Canta con el micrófono');
     expect(buildVideoPrompt('  ', 'fixed')).toBe('');

@@ -12,9 +12,12 @@ import {
 } from "../../../lib/workspaceStore";
 import { createR2PresignedGetUrl } from "../../../lib/r2";
 import {
+  GPU_SPEECH_VIDEO_RECIPE,
   GPU_VIDEO_RECIPE,
+  isGpuVideoRecipe,
   gpuVideoRequestSchema,
 } from "../../../lib/gpu/videoContract";
+import { getGpuRecipePlan } from "../../../lib/gpu/recipes";
 import { quoteComputeGpuJob } from "../../../lib/gpu/quote";
 import {
   startComputeGpuJob,
@@ -42,6 +45,9 @@ export default async function handler(
       .status(401)
       .json({ error: "Inicia sesión para usar GPU Video." });
   }
+  const capabilities = {
+    photoAudio: Boolean(getGpuRecipePlan("video", GPU_SPEECH_VIDEO_RECIPE)?.workerImage),
+  };
   try {
     if (req.method === "GET" || req.method === "DELETE") {
       let id: string;
@@ -57,15 +63,15 @@ export default async function handler(
           .eq("user_id", user.uid)
           .eq("project_id", scope.projectId)
           .eq("thread_id", scope.threadId)
-          .contains("metadata", { request: { recipe: GPU_VIDEO_RECIPE } })
+          .in("metadata->request->>recipe", [GPU_VIDEO_RECIPE, GPU_SPEECH_VIDEO_RECIPE])
           .order("created_at", { ascending: false })
           .limit(1);
         if (error) throw error;
-        if (!data?.length) return res.status(200).json({ job: null });
+        if (!data?.length) return res.status(200).json({ job: null, capabilities });
         id = data[0].id;
       } else id = z.string().uuid().parse(req.query.id);
       const saved = await getGpuJobForUser(id, user.uid);
-      if (!saved || saved.metadata?.request?.recipe !== GPU_VIDEO_RECIPE)
+      if (!saved || !isGpuVideoRecipe(saved.metadata?.request?.recipe))
         return res.status(404).json({ error: "Video no encontrado." });
       if (req.method === "DELETE" && getVideoSession(saved)) {
         if (!saved.instance_id && !saved.destroyed_at)
@@ -106,6 +112,7 @@ export default async function handler(
         await cleanupExpiredComputeJobs();
       }
       return res.status(200).json({
+        capabilities,
         job: await getGpuJobStatusForUser({ jobId: id, userId: user.uid }),
       });
     }
@@ -120,21 +127,35 @@ export default async function handler(
     const media = await getOwnedMediaForUser({
       userId: user.uid,
       projectId: scope.projectId,
-      mediaIds: [input.mediaId],
+      mediaIds: [input.mediaId, ...(input.audioMediaId ? [input.audioMediaId] : [])],
     });
-    const photo = media[0];
+    const photo = input.audioMediaId
+      ? media.find((item) => item.id === input.mediaId)
+      : media[0];
+    const audio = input.audioMediaId
+      ? media.find((item) => item.id === input.audioMediaId)
+      : null;
     if (!photo || photo.tipo !== "foto")
       return res
         .status(404)
         .json({ error: "Selecciona una foto del proyecto activo." });
+    if (input.mode === "photo-audio" && (!photo.r2_key || !audio?.r2_key || audio.tipo !== "audio")) {
+      return res.status(404).json({ error: "Selecciona una foto y un audio MP3 guardados en el proyecto activo." });
+    }
     const url = photo.r2_key
       ? createR2PresignedGetUrl({ key: photo.r2_key, expiresIn: 3600 }).url
       : photo.url;
+    const inputUrls = [url];
+    if (audio?.r2_key) {
+      inputUrls.push(createR2PresignedGetUrl({ key: audio.r2_key, expiresIn: 3600 }).url);
+    }
+    const recipe = input.mode === "photo-audio" ? GPU_SPEECH_VIDEO_RECIPE : GPU_VIDEO_RECIPE;
     const request = {
       workload: "video" as const,
-      recipe: GPU_VIDEO_RECIPE,
+      recipe,
+      ownedVideoInputs: true as const,
       prompt: input.prompt,
-      inputUrls: [url],
+      inputUrls,
       options: input.options,
       computeSelectionId: input.computeSelectionId,
     };
@@ -144,6 +165,7 @@ export default async function handler(
         !saved ||
         saved.project_id !== scope.projectId ||
         saved.thread_id !== scope.threadId ||
+        saved.metadata?.request?.recipe !== recipe ||
         !getVideoSession(saved)
       )
         return res
@@ -151,12 +173,13 @@ export default async function handler(
           .json({ error: "Sesión de video no encontrada." });
       await continueVideoSession(saved, {
         prompt: input.prompt,
-        inputUrls: [url],
+        inputUrls,
         options: input.options,
       });
       return res
         .status(202)
         .json({
+          capabilities,
           job: await getGpuJobStatusForUser({
             jobId: saved.id,
             userId: user.uid,
@@ -175,12 +198,12 @@ export default async function handler(
       input: request,
       appBaseUrl: resolveRequestPublicBaseUrl(req),
     });
-    return res.status(202).json({ job });
+    return res.status(202).json({ job, capabilities });
   } catch (error) {
     if (error instanceof z.ZodError)
       return res
         .status(400)
-        .json({ error: "Revisa foto, prompt y opciones de video." });
+        .json({ error: "Revisa los archivos, el prompt y las opciones de video." });
     const message =
       error instanceof Error
         ? error.message

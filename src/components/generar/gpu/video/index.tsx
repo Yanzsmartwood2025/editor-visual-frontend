@@ -10,6 +10,10 @@ import GpuQuotePanel from "../GpuQuotePanel";
 import useGpuVideo from "./useGpuVideo";
 import VideoStyles from "./VideoStyles";
 import { buildVideoPrompt, cameraDirections, videoStudioModes } from "../../../../lib/gpu/videoStudio";
+const imagePrompt = "Movimiento corporal natural. Conservar el rostro, el cabello, la ropa y el fondo de la fotografía.";
+const concertPrompt = "Aria canta siguiendo el audio. Plano fijo, alejado y de cuerpo entero, de la cabeza a las botas. Mantener el rostro, la trenza, el vestuario y el fondo verde uniforme. Gestos naturales, sin cortes ni zoom.";
+type StudioMode = "image" | "sing";
+const singingRecipe = "wan22-speech-to-video";
 const stages: Record<string, string> = {
   renting: "Reservando GPU",
   booting: "Preparando el motor",
@@ -31,26 +35,35 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
   } = context;
   const [uploads, setUploads] = useState<GenerarMediaItem[]>([]);
   const [sourceId, setSourceId] = useState("");
-  const [prompt, setPrompt] = useState("Movimiento corporal natural. Conservar el rostro, el cabello, la ropa y el fondo de la fotografía.");
+  const [requestedMode, setRequestedMode] = useState<StudioMode>("image");
+  const [prompts, setPrompts] = useState({ image: imagePrompt, sing: concertPrompt });
+  const [audioId, setAudioId] = useState("");
   const [camera, setCamera] = useState<keyof typeof cameraDirections>("fixed");
+  const [rentalReviewId, setRentalReviewId] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [options, setOptions] = useState<GpuVideoOptions>(() =>
     gpuVideoOptionsSchema.parse({ steps: 50 }),
   );
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState<"foto" | "audio" | null>(null);
   const [progress, setProgress] = useState(0);
   const [localError, setLocalError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const audioRef = useRef<HTMLInputElement>(null);
   const uploadLock = useRef(false);
   const work = useGpuVideo(context);
-  const photos = useMemo(
+  const mode = work.running || work.idle
+    ? (work.job?.recipe === singingRecipe ? "sing" : "image")
+    : requestedMode;
+  const isSinging = mode === "sing";
+  const prompt = prompts[mode];
+  const sources = useMemo(
     () =>
       [
         ...uploads,
         ...mediaLibrary
           .filter(
             (item) =>
-              item.tipo === "foto" &&
+              (item.tipo === "foto" || item.tipo === "audio") &&
               (!item.project_id || item.project_id === projectId),
           )
           .slice()
@@ -61,50 +74,67 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
       ),
     [uploads, mediaLibrary, projectId],
   );
+  const photos = sources.filter((item) => item.tipo === "foto");
+  const audioFiles = sources.filter((item) => item.tipo === "audio" &&
+    (typeof item.metadata?.mimeType === "string" ? item.metadata.mimeType === "audio/mpeg" : /\.mp3(?:$|[?#])/i.test(item.nombre) || /\.mp3(?:$|[?#])/i.test(item.url)));
+  const soundtrack = audioFiles.find((item) => item.id === audioId);
+  const audioDuration = Number(soundtrack?.metadata?.durationInSeconds);
+  const audioTooShort = isSinging && Number.isFinite(audioDuration) && audioDuration > 0 &&
+    audioDuration + 0.03 < options.duration;
   const source =
     photos.find((item) => item.id === sourceId) ||
     photos.find((item) => selectedMediaIds.includes(item.id)) ||
     photos[0];
-  const frozen = uploading || work.busy || work.running || !!work.quote;
+  const frozen = !!uploading || work.busy || work.running || !!work.quote;
   const change = (patch: Partial<GpuVideoOptions>) => {
     setOptions((old) => ({ ...old, ...patch }));
     work.clearQuote();
   };
-  const upload = async (file?: File) => {
+  const chooseMode = (next: StudioMode) => {
+    setRequestedMode(next);
+    setLocalError("");
+    work.clearQuote();
+  };
+  const upload = async (file: File | undefined, kind: "foto" | "audio") => {
     if (!file || !session || !projectId || !threadId || uploadLock.current)
       return;
-    if (
-      !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-      file.size > 20 * 1024 * 1024
-    ) {
-      setLocalError("Usa una imagen JPG, PNG o WebP de hasta 20 MB.");
+    const validType = kind === "foto"
+      ? ["image/jpeg", "image/png", "image/webp"].includes(file.type)
+      : /\.mp3$/i.test(file.name) && ["", "audio/mpeg", "audio/mp3", "application/octet-stream"].includes(file.type);
+    if (!validType || file.size <= 0 || file.size > 20 * 1024 * 1024) {
+      setLocalError(kind === "foto" ? "Usa una imagen JPG, PNG o WebP de hasta 20 MB." : "Usa un archivo MP3 no vacío de hasta 20 MB.");
       return;
     }
     uploadLock.current = true;
-    setUploading(true);
+    setUploading(kind);
     setProgress(0);
     setLocalError("");
     try {
       const result = await uploadMediaFilesToBodega({
         session,
-        files: [file],
+        files: [kind === "audio" && file.type !== "audio/mpeg"
+          ? new File([file], file.name, { type: "audio/mpeg", lastModified: file.lastModified })
+          : file],
         projectId,
         threadId,
         fuente: "gpu-video",
-        existingItems: photos as any,
-        forcedTipo: "foto",
+        existingItems: sources as any,
+        forcedTipo: kind,
         onProgress: (value) => setProgress(value.percent),
       });
       setUploads((old) => [...result, ...old]);
-      setSourceId(result[0].id);
+      if (kind === "foto") setSourceId(result[0].id);
+      else setAudioId(result[0].id);
       work.clearQuote();
     } catch (e: any) {
-      setLocalError(e.message || "No se pudo subir la foto.");
+      setLocalError(e.message || (kind === "foto" ? "No se pudo subir la foto." : "No se pudo subir el MP3."));
     } finally {
       uploadLock.current = false;
-      setUploading(false);
+      setUploading(null);
     }
   };
+  const rentalReview = work.quote?.cards?.find((card) => card.available &&
+    card.selectionId === rentalReviewId && card.selectionId === work.selectedId);
   const result = work.job?.galleryItem;
   const resultUrl = result?.url || work.job?.outputUrl;
   return (
@@ -118,9 +148,13 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
             Sube una foto, describe el movimiento y elige la calidad. Nayla te muestra GPUs compatibles antes de cobrarte nada.
           </p>
         </div>
-        <div className="gpu-video-mode" aria-label="Modo de video seleccionado">
-          <strong>Fotografía a video</strong>
-          <span>Wan 2.2 TI2V 5B · sin audio</span>
+        <div className="gpu-video-mode" role="group" aria-label="Modo de video">
+          <button type="button" aria-pressed={!isSinging} disabled={!!frozen || work.idle} onClick={() => chooseMode("image")}>
+            <strong>Fotografía a video</strong><span>Wan 2.2 TI2V 5B · sin audio</span>
+          </button>
+          <button type="button" aria-pressed={isSinging} disabled={!!frozen || work.idle} onClick={() => chooseMode("sing")}>
+            <strong>Fotografía + MP3</strong><span>Canto o diálogo · Wan 2.2 S2V 14B</span>
+          </button>
         </div>
         <div className="gpu-video-columns">
           <div className="generar-glass-panel gpu-video-source">
@@ -140,17 +174,17 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               accept="image/jpeg,image/png,image/webp"
               hidden
               onChange={(e) => {
-                void upload(e.target.files?.[0]);
+                void upload(e.target.files?.[0], "foto");
                 e.target.value = "";
               }}
             />
             <button
               type="button"
               className="generar-secondary-action glass-glow-button"
-              disabled={frozen || !session || !projectId || !threadId}
+              disabled={!!frozen || !session || !projectId || !threadId}
               onClick={() => fileRef.current?.click()}
             >
-              {uploading ? `SUBIENDO ${Math.round(progress)}%` : "SUBIR FOTO"}
+              {uploading === "foto" ? `SUBIENDO ${Math.round(progress)}%` : "SUBIR FOTO"}
             </button>
             <small>JPG, PNG o WebP · hasta 20 MB</small>
             {!!photos.length && (
@@ -178,6 +212,30 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 </select>
               </>
             )}
+            {isSinging && <div className="gpu-video-audio">
+              <span className="generar-form-label">AUDIO DE CANTO O DIÁLOGO</span>
+              <input type="file" ref={audioRef} accept=".mp3,audio/mpeg" hidden onChange={(event) => {
+                void upload(event.target.files?.[0], "audio");
+                event.target.value = "";
+              }} />
+              <button type="button" className="generar-secondary-action glass-glow-button"
+                disabled={!!frozen || !session || !projectId || !threadId}
+                onClick={() => audioRef.current?.click()}>
+                {uploading === "audio" ? `SUBIENDO ${Math.round(progress)}%` : "SUBIR MP3"}
+              </button>
+              {!!audioFiles.length && <label>O elegir MP3 de la Bóveda
+                <select value={soundtrack?.id || ""} disabled={frozen} onChange={(event) => {
+                  setAudioId(event.target.value);
+                  work.clearQuote();
+                }}>
+                  <option value="">Selecciona el MP3</option>
+                  {audioFiles.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+                </select>
+              </label>}
+              {soundtrack && <audio controls preload="none" src={soundtrack.url} aria-label="Escuchar MP3 seleccionado" />}
+              <small>MP3 hasta 20 MB. Se utiliza desde el inicio; elige un archivo con voz desde el primer segundo.</small>
+              {audioTooShort && <p role="status">El MP3 dura {audioDuration.toFixed(1)} s. Elige uno de al menos {options.duration} s o reduce la duración.</p>}
+            </div>}
           </div>
           <div className="generar-glass-panel gpu-video-form">
             <label className="generar-form-label" htmlFor="gpu-video-prompt">
@@ -189,7 +247,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               disabled={frozen}
               value={prompt}
               maxLength={1500}
-              onChange={(e) => setPrompt(e.target.value)}
+              onChange={(e) => setPrompts((current) => ({ ...current, [mode]: e.target.value }))}
               placeholder="La cámara se acerca lentamente. La protagonista mira hacia la luz y su cabello se mueve con una brisa suave…"
             />
             <div className="gpu-video-fields">
@@ -205,8 +263,8 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                     })
                   }
                 >
-                  <option value="portrait">Vertical · 704 × 1280</option>
-                  <option value="landscape">Horizontal · 1280 × 704</option>
+                  <option value="portrait">Vertical · {isSinging ? "480 × 832" : "704 × 1280"}</option>
+                  <option value="landscape">Horizontal · {isSinging ? "832 × 480" : "1280 × 704"}</option>
                 </select>
               </label>
               <label>
@@ -235,7 +293,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   <option value={50}>Alta</option>
                 </select>
               </label>
-              <label>
+              {!isSinging && <label>
                 Movimiento de cámara
                 <select disabled={frozen} value={camera} onChange={(event) => {
                   setCamera(event.target.value as keyof typeof cameraDirections);
@@ -246,9 +304,11 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   <option value="lateral">Desplazamiento lateral</option>
                   <option value="free">Según el prompt</option>
                 </select>
-              </label>
+              </label>}
             </div>
-            <small>1 resultado por generación. El movimiento de cámara es una indicación para el modelo.</small>
+            <small>{isSinging
+              ? "1 resultado por generación. Para el concierto, pide cámara fija y encuadre de cuerpo entero en el prompt."
+              : "1 resultado por generación. El movimiento de cámara es una indicación para el modelo."}</small>
             <details className="gpu-video-advanced">
               <summary>Opciones avanzadas</summary>
               <label>
@@ -269,7 +329,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 </select>
               </label>
 
-              <label>
+              {!isSinging && <label>
                 Evitar en el video
                 <textarea
                   className="generar-textarea"
@@ -278,7 +338,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   value={options.negativePrompt}
                   onChange={(e) => change({ negativePrompt: e.target.value })}
                 />
-              </label>
+              </label>}
               <div className="gpu-video-fields">
                 <label>
                   Semilla · repetir configuración
@@ -308,12 +368,15 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               </div>
             </details>
             <p className="gpu-video-note">
-              Motor disponible: Wan 2.2 TI2V 5B · 24 fps · sin sincronización de canto. La calidad alta aumenta los pasos, no la resolución. La primera
+              {isSinging ? "Wan 2.2 S2V 14B · sincronización guiada por el audio. La cámara y el verde son indicaciones, no garantías." : "Wan 2.2 TI2V 5B · 24 fps · sin sincronización de canto."} La calidad alta aumenta los pasos, no la resolución. La primera
               preparación descarga el modelo y puede tardar varios minutos. El
               tiempo de preparación también consume alquiler. Al terminar
               tendrás hasta dos minutos para enviar otro video o cerrar la GPU;
               la espera también consume alquiler.
             </p>
+            {isSinging && !work.photoAudioReady && <p role="status" className="gpu-video-note">
+              El motor de canto todavía no está disponible para cotizar. No se puede alquilar una máquina en este modo hasta validar el entorno de ejecución.
+            </p>}
             {!work.quote && (
               <button
                 type="button"
@@ -326,13 +389,15 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   !projectId ||
                   !threadId ||
                   !source ||
+                  (isSinging && (!work.photoAudioReady || !soundtrack || audioTooShort)) ||
                   prompt.trim().length < 3 ||
                   !gpuVideoOptionsSchema.safeParse(options).success
                 }
                 onClick={() =>
                   void (work.idle ? work.continueWork : work.prepare)({
                     mediaId: source!.id,
-                    prompt: buildVideoPrompt(prompt, camera),
+                    prompt: buildVideoPrompt(prompt, isSinging ? "fixed" : camera),
+                    ...(isSinging ? { mode: "photo-audio" as const, audioMediaId: soundtrack!.id } : {}),
                     options,
                   })
                 }
@@ -348,11 +413,27 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               <GpuQuotePanel
                 quote={work.quote}
                 selectedId={work.selectedId}
-                onSelect={work.setSelectedId}
-                onCancel={work.clearQuote}
-                onConfirm={() => void work.confirm()}
+                onSelect={(id) => { setRentalReviewId(""); work.setSelectedId(id); }}
+                onCancel={() => { setRentalReviewId(""); work.clearQuote(); }}
+                onConfirm={() => {
+                  if (isSinging) setRentalReviewId(work.selectedId);
+                  else void work.confirm();
+                }}
                 confirming={work.busy}
               />
+            )}
+            {rentalReview && work.quote && (
+              <section className="generar-status-card gpu-video-rental-review" aria-labelledby="gpu-video-rental-heading" aria-live="polite">
+                <strong id="gpu-video-rental-heading">Confirma el alquiler de esta GPU</strong>
+                <p>{rentalReview.gpuName} · {rentalReview.providerName} · ${rentalReview.hourlyPrice.toFixed(3)}/h</p>
+                <p>Máximo estimado ${rentalReview.estimatedMaxCost.toFixed(3)} para hasta {work.quote.maxRuntimeMinutes} min. La preparación y la espera se cobran. No cambiaremos de máquina automáticamente.</p>
+                <div className="generar-action-row">
+                  <button type="button" className="generar-primary-action glass-glow-button" disabled={work.busy || !work.photoAudioReady}
+                    onClick={() => { setRentalReviewId(""); void work.confirm(); }}>CONFIRMAR ALQUILER</button>
+                  <button type="button" className="generar-secondary-action glass-glow-button" disabled={work.busy}
+                    onClick={() => setRentalReviewId("")}>VOLVER SIN ALQUILAR</button>
+                </div>
+              </section>
             )}
             {(!projectId || !threadId) && (
               <p>Abre un proyecto y un chat para guardar tu video.</p>
@@ -362,7 +443,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
         <details className="generar-glass-panel gpu-video-modes">
           <summary>Otras formas de generar video</summary>
           <ul>
-            {videoStudioModes.filter((mode) => !mode.enabled).map((mode) => (
+            {videoStudioModes.filter((mode) => !mode.enabled && mode.id !== "sing").map((mode) => (
               <li key={mode.id}>
                 <strong>{mode.label}</strong>
                 <span>{mode.detail}</span>

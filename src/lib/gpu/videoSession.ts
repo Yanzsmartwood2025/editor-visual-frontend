@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createR2StorageUrl } from "../r2";
 import { getGpuSupabaseAdmin, type GpuJobRow } from "./jobStore";
-import { GPU_VIDEO_RECIPE, validateGpuVideoInput } from "./videoContract";
+import { GPU_SPEECH_VIDEO_RECIPE, isGpuVideoRecipe, validateGpuVideoInput } from "./videoContract";
 
 export const VIDEO_IDLE_MS = 120_000;
 export type VideoSession = {
@@ -22,7 +22,7 @@ export function newVideoSession(hardDeadline: string): VideoSession {
   };
 }
 export function getVideoSession(job: GpuJobRow): VideoSession | null {
-  return job.metadata?.request?.recipe === GPU_VIDEO_RECIPE
+  return isGpuVideoRecipe(job.metadata?.request?.recipe)
     ? job.metadata?.videoSession || null
     : null;
 }
@@ -69,7 +69,11 @@ export async function continueVideoSession(
     throw new Error(
       "La sesión ya cerró o no tiene tiempo suficiente. Inicia una nueva cotización.",
     );
-  const options = validateGpuVideoInput(input);
+  const recipe = job.metadata?.request?.recipe;
+  if (input.inputUrls.length !== (recipe === GPU_SPEECH_VIDEO_RECIPE ? 2 : 1)) {
+    throw new Error("Esta sesión requiere sus medios originales del tipo seleccionado.");
+  }
+  const options = validateGpuVideoInput({ ...input, recipe });
   const previous = getVideoSession(job)!;
   const next = {
     ...previous,

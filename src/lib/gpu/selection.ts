@@ -1,5 +1,16 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { VastOffer } from './vastApi';
+import type { GpuBudgetPolicy, GpuProfile } from './profiles';
+import { GPU_SPEECH_VIDEO_RECIPE } from './videoContract';
+
+// S2V quotes cannot be reused from smaller engines or after lease/budget or
+// worker-image changes. Include the applicable total-cost calculation inputs.
+export const computeSelectionScope = (
+  input: { recipe?: string }, profile: GpuProfile, policy: GpuBudgetPolicy
+): string => input.recipe === GPU_SPEECH_VIDEO_RECIPE
+  ? JSON.stringify([input.recipe, profile.workerImage, profile.maxRuntimeMinutes, profile.maxJobUsd,
+      profile.maxHourlyUsd, policy.bootGraceMinutes, policy.safetyMultiplier]) : '';
+
 
 export type ComputeSelectionTarget = {
   backend: 'vast' | 'runpod' | 'vultr';
@@ -29,10 +40,10 @@ const targetFingerprint = (target: ComputeSelectionTarget) =>
   ].join('|');
 
 export const createComputeTargetSelectionId = (
-  target: ComputeSelectionTarget
+  target: ComputeSelectionTarget, scope = ''
 ): string =>
   createHmac('sha256', selectionSecret())
-    .update(targetFingerprint(target), 'utf8')
+    .update(targetFingerprint(target) + (scope ? '|' + scope : ''), 'utf8')
     .digest('base64url');
 
 const safeEqual = (a: string, b: string) => {
@@ -43,12 +54,12 @@ const safeEqual = (a: string, b: string) => {
 
 export const findComputeTargetBySelectionId = <T extends ComputeSelectionTarget>(
   targets: T[],
-  selectionId?: string | null
+  selectionId?: string | null, scope = ''
 ): T | null => {
   if (!selectionId) return targets[0] || null;
   return (
     targets.find((target) =>
-      safeEqual(createComputeTargetSelectionId(target), selectionId)
+      safeEqual(createComputeTargetSelectionId(target, scope), selectionId)
     ) || null
   );
 };

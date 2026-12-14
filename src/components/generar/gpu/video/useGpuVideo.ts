@@ -5,6 +5,7 @@ import type { GpuVideoOptions } from "../../../../lib/gpu/videoContract";
 import type { GenerarGpuQuote } from "../GpuQuotePanel";
 export type VideoJob = {
   id: string;
+  recipe?: string;
   status: string;
   error?: string;
   outputUrl?: string;
@@ -25,6 +26,8 @@ export type VideoJob = {
 };
 export type VideoDraft = {
   mediaId: string;
+  mode?: "photo-audio";
+  audioMediaId?: string;
   prompt: string;
   options: GpuVideoOptions;
 };
@@ -33,6 +36,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
   const { session, projectId, threadId } = context;
   const [quote, setQuote] = useState<GenerarGpuQuote | null>(null);
   const [draft, setDraft] = useState<VideoDraft | null>(null);
+  const [photoAudioReady, setPhotoAudioReady] = useState(false);
   const [job, setJob] = useState<VideoJob | null>(null);
   const [busy, setBusy] = useState(false);
   const [recovering, setRecovering] = useState(true);
@@ -72,6 +76,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
       `?projectId=${projectId}&threadId=${threadId}`,
     );
     setJob(result.job);
+    setPhotoAudioReady(result.capabilities?.photoAudio === true);
     setError("");
     setRecoveryFailed(false);
   }, [request, projectId, threadId]);
@@ -88,7 +93,10 @@ export default function useGpuVideo(context: GenerarModuleContext) {
         active.signal,
       )
         .then((result) => {
-          if (!active.signal.aborted) setJob(result.job);
+          if (!active.signal.aborted) {
+            setJob(result.job);
+            setPhotoAudioReady(result.capabilities?.photoAudio === true);
+          }
         })
         .catch((e) => {
           if (!active.signal.aborted) {
@@ -239,6 +247,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
     });
   return {
     quote,
+    photoAudioReady,
     job,
     busy: busy || recovering,
     recoveryFailed,

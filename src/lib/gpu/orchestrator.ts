@@ -1,4 +1,4 @@
-import { GPU_VIDEO_RECIPE } from './videoContract';
+import { isGpuVideoRecipe } from './videoContract';
 import { newVideoSession, getVideoSession, updateVideoSession, VIDEO_IDLE_MS, canContinueVideo } from './videoSession';
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -37,6 +37,7 @@ import {
 import {
   createComputeTargetSelectionId,
   findComputeTargetBySelectionId,
+  computeSelectionScope,
 } from './selection';
 import { getComputeCatalog, type ComputeCandidate } from './computeCatalog';
 import {
@@ -59,6 +60,7 @@ export type GpuJobInput = {
   inputUrls?: string[];
   options?: Record<string, unknown>;
   computeSelectionId?: string;
+  ownedVideoInputs?: true;
 };
 
 const tokenHash = (token: string) =>
@@ -211,6 +213,7 @@ const publicJob = async (job: GpuJobRow) => {
     threadId: job.thread_id,
     provider: 'nayla-compute',
     workload: job.workload,
+    recipe: job.metadata?.request?.recipe || null,
     status: job.status,
     gpuName: job.gpu_name,
     hourlyPrice:
@@ -441,7 +444,7 @@ export const startVastGpuJob = async ({
   const offer = candidate.raw as import('./vastApi').VastOffer;
   const account = { balance: candidate.balanceUsd };
   if (candidate.backend !== 'vast' || !offer.id ||
-      createComputeTargetSelectionId(candidate) !== input.computeSelectionId) {
+      createComputeTargetSelectionId(candidate, computeSelectionScope(input, profile, policy)) !== input.computeSelectionId) {
     throw new Error('La selección GPU no coincide con la oferta verificada.');
   }
 
@@ -459,10 +462,10 @@ export const startVastGpuJob = async ({
     );
   }
 
-  if (estimatedMaxCost > policy.maxJobUsd) {
+  if (estimatedMaxCost > (profile.maxJobUsd ?? policy.maxJobUsd)) {
     throw new Error(
       'La GPU seleccionada excede el límite por trabajo ($' +
-      estimatedMaxCost.toFixed(3) + ' > $' + policy.maxJobUsd.toFixed(2) +
+      estimatedMaxCost.toFixed(3) + ' > $' + (profile.maxJobUsd ?? policy.maxJobUsd).toFixed(2) +
       '). No se alquiló ninguna máquina.'
     );
   }
@@ -495,7 +498,7 @@ export const startVastGpuJob = async ({
     lease_expires_at: leaseExpiresAt.toISOString(),
     callback_token_hash: tokenHash(callbackToken),
     metadata: {
-      ...(input.recipe === GPU_VIDEO_RECIPE ? { videoSession: newVideoSession(leaseExpiresAt.toISOString()) } : {}),
+      ...(isGpuVideoRecipe(input.recipe) ? { videoSession: newVideoSession(leaseExpiresAt.toISOString()) } : {}),
       request: {
         recipe: input.recipe || 'default',
         prompt: input.prompt || null,
@@ -1028,7 +1031,7 @@ export const startComputeGpuJob = async ({
   appBaseUrl: string;
 }) => {
   const { profile, workerImage } = resolveGpuExecutionPlan(input);
-  if (input.recipe === GPU_VIDEO_RECIPE && !input.computeSelectionId) {
+  if (isGpuVideoRecipe(input.recipe) && !input.computeSelectionId) {
     throw new Error('Primero confirma una cotización GPU.');
   }
   const policy = getGpuBudgetPolicy();
@@ -1070,13 +1073,13 @@ export const startComputeGpuJob = async ({
     return (
       Number.isFinite(candidate.hourlyPrice) && candidate.hourlyPrice > 0 &&
       candidate.hourlyPrice <= profile.maxHourlyUsd &&
-      estimate <= policy.maxJobUsd &&
+      estimate <= (profile.maxJobUsd ?? policy.maxJobUsd) &&
       candidate.balanceUsd - estimate >= policy.minBalanceReserveUsd
     );
   };
 
   const selected = input.computeSelectionId
-    ? findComputeTargetBySelectionId(catalog.candidates, input.computeSelectionId)
+    ? findComputeTargetBySelectionId(catalog.candidates, input.computeSelectionId, computeSelectionScope(input, profile, policy))
     : catalog.candidates.find(isAllowed) || null;
 
   if (!selected) {
@@ -1093,7 +1096,7 @@ export const startComputeGpuJob = async ({
     );
   }
 
-  const exactSelectionId = createComputeTargetSelectionId(selected);
+  const exactSelectionId = createComputeTargetSelectionId(selected, computeSelectionScope(input, profile, policy));
   const exactInput: GpuJobInput = {
     ...input,
     computeSelectionId: exactSelectionId,

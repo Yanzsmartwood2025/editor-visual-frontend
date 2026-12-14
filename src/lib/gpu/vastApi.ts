@@ -103,6 +103,10 @@ export const supportsVastWorker = (offer: VastOffer, profile: GpuProfile) => {
   // CMP offers can advertise memory unlocked by a modified host driver. The
   // Wan container is only qualified for standard NVIDIA CUDA devices.
   if (/^\s*(?:NVIDIA\s+)?CMP(?:\W|$)/i.test(offer.gpu_name || '')) return false;
+  const model = String(offer.gpu_name || '');
+  if (profile.qualifiedGpuNames && (!profile.qualifiedGpuNames.test(model) ||
+      /(?:MIG|vGPU|fraction)/i.test(model) ||
+      (offer.gpu_frac !== undefined && Number(offer.gpu_frac) !== 1))) return false;
   return Number(offer.cuda_max_good) >= worker.minCuda &&
     computeCap >= worker.minComputeCap && computeCap <= worker.maxComputeCap &&
     offer.cpu_arch === worker.cpuArch &&

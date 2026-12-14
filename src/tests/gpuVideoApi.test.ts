@@ -18,7 +18,9 @@ vi.mock("../lib/workspaceStore", () => ({
   getOwnedMediaForUser: mocks.media,
 }));
 vi.mock("../lib/r2", () => ({
-  createR2PresignedGetUrl: () => ({ url: "https://r2.example/fresh.png" }),
+  createR2PresignedGetUrl: ({ key }: { key: string }) => ({
+    url: key === "owned-audio" ? "https://r2.example/fresh.mp3" : "https://r2.example/fresh.png",
+  }),
 }));
 vi.mock("../lib/gpu/quote", () => ({ quoteComputeGpuJob: mocks.quote }));
 vi.mock("../lib/gpu/orchestrator", () => ({
@@ -151,7 +153,7 @@ it("cancels an owned running video through the cleanup mechanism", async () => {
 
 it("recovers only the latest video from the owned project and thread", async () => {
   const chain: any = {};
-  for (const name of ["select", "eq", "contains", "order"])
+  for (const name of ["select", "eq", "in", "order"])
     chain[name] = vi.fn(() => chain);
   chain.limit = vi
     .fn()
@@ -166,9 +168,9 @@ it("recovers only the latest video from the owned project and thread", async () 
     ["project_id", projectId],
     ["thread_id", threadId],
   ]);
-  expect(chain.contains).toHaveBeenCalledWith("metadata", {
-    request: { recipe: "wan22-image-to-video" },
-  });
+  expect(chain.in).toHaveBeenCalledWith("metadata->request->>recipe", [
+    "wan22-image-to-video", "wan22-speech-to-video",
+  ]);
   expect(mocks.saved).toHaveBeenCalledWith(mediaId, "owner");
 });
 it("preserves an output already saved while the GPU is closing", async () => {
@@ -181,4 +183,42 @@ it("preserves an output already saved while the GPU is closing", async () => {
   });
   expect((await invoke(body, "DELETE")).code).toBe(200);
   expect(mocks.update).not.toHaveBeenCalled();
+});
+
+const audioMediaId = "44444444-4444-4444-8444-444444444444";
+const s2vBody = { ...body, mode: "photo-audio", audioMediaId };
+it("quotes S2V with two private project assets in image/audio order, with no allocation", async () => {
+  mocks.media.mockResolvedValue([
+    { id: audioMediaId, tipo: "audio", r2_key: "owned-audio" },
+    { id: mediaId, tipo: "foto", r2_key: "owned-photo" },
+  ]);
+  expect((await invoke(s2vBody)).code).toBe(200);
+  expect(mocks.quote).toHaveBeenCalledWith(expect.objectContaining({
+    recipe: "wan22-speech-to-video", ownedVideoInputs: true,
+    inputUrls: ["https://r2.example/fresh.png", "https://r2.example/fresh.mp3"],
+  }), undefined);
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+it("rejects missing, remote or non-audio media before S2V quote or rental", async () => {
+  expect((await invoke({ ...body, mode: "photo-audio" } as any)).code).toBe(400);
+  mocks.media.mockResolvedValue([
+    { id: audioMediaId, tipo: "audio", url: "https://foreign.example/track.mp3" },
+    { id: mediaId, tipo: "foto", r2_key: "owned-photo" },
+  ]);
+  expect((await invoke(s2vBody)).code).toBe(404);
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.quote).not.toHaveBeenCalled();
+});
+it("returns S2V capabilities as disabled without a deployed worker", async () => {
+  vi.stubEnv("NAYLA_WAN_S2V_ENABLED", "false");
+  try {
+    mocks.saved.mockResolvedValue({ metadata: { request: { recipe: "wan22-speech-to-video" } } });
+    mocks.status.mockResolvedValue({ recipe: "wan22-speech-to-video" });
+    expect((await invoke(body, "GET")).data).toMatchObject({
+      capabilities: { photoAudio: false },
+      job: { recipe: "wan22-speech-to-video" },
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

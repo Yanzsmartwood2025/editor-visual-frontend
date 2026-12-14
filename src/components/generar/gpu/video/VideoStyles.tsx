@@ -3,7 +3,11 @@ export default function VideoStyles() {
     <style>{`
 .gpu-video-layout{max-width:1200px!important;width:100%;margin:auto}
 .gpu-video-mode{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;margin:0 0 16px;padding:12px 14px;border:1px solid #777;border-radius:14px;background:#17191d;color:#fff}
+.gpu-video-mode button{flex:1 1 185px;display:grid;gap:6px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid #4d5158;background:#191b1f;color:#f8f8f8;cursor:pointer}
+.gpu-video-mode button[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 1px #fff inset}
 .gpu-video-mode span{font-size:.75rem;color:#bdc4cd}
+.gpu-video-audio{display:grid;gap:10px;border-top:1px solid #444;padding-top:14px;min-width:0}
+.gpu-video-audio audio{max-width:100%;width:100%}
 .gpu-video-modes{margin-top:20px}
 .gpu-video-modes summary{cursor:pointer}
 .gpu-video-modes ul{margin:12px 0 0;list-style:none;padding:0;display:grid;gap:8px}
