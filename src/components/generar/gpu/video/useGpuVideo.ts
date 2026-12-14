@@ -28,7 +28,7 @@ export type VideoDraft = {
   prompt: string;
   options: GpuVideoOptions;
 };
-const terminal = new Set(["completed", "failed", "expired"]);
+const terminal = new Set(["completed", "failed", "expired", "cancelled"]);
 export default function useGpuVideo(context: GenerarModuleContext) {
   const { session, projectId, threadId } = context;
   const [quote, setQuote] = useState<GenerarGpuQuote | null>(null);
