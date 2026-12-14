@@ -15,8 +15,7 @@ visual lip sync, wardrobe and framing are separate QA criteria, not promises.
 ## Activate without accidentally renting hardware
 
 1. The main-branch push runs **Wan S2V worker (CPU validation)** with publication off; you can also run it manually with publish off.
-   This builds the Docker image and checks that the pinned official CLI loads,
-   FlashAttention installs, and real FFmpeg preparation and mux tests pass.
+   This builds the Docker image, compiles the pinned CLI source, checks core imports and the H.264 encoder, and runs real FFmpeg preparation and mux tests. Upstream imports CUDA even for --help, so loading Wan and the inference step are verified separately on a GPU.
    The workflow does not download weights or use paid GPU runners.
 2. When the checks pass, run it on `main` with publication on. Copy the emitted
    OCI digest, not the mutable tag. If GHCR makes a new package private by default,
