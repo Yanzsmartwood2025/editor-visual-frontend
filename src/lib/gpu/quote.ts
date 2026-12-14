@@ -1,3 +1,6 @@
+import { createVastVideoQuote, openVastVideoQuote, matchesVastVideoQuote, vastVideoQuoteScope, type VideoQuoteOwner, VAST_VIDEO_QUOTE_TTL_MS } from './vastVideoQuote';
+import { isGpuVideoRecipe } from './videoContract';
+import type { VastOffer } from './vastApi';
 import { countActiveGpuJobs } from './jobStore';
 import { resolveGpuExecutionPlan, type GpuExecutionInput } from './planner';
 import {
@@ -22,6 +25,7 @@ import {
 
 export type NaylaComputeCard = {
   selectionId: string;
+  expiresAt?: string;
   providerName: string;
   gpuName: string;
   gpuRamGb?: number;
@@ -45,6 +49,7 @@ export type ComputeGpuQuote = {
   hourlyPrice?: number;
   estimatedMaxCost?: number;
   selectedSelectionId?: string;
+  expiresAt?: string;
   cards?: NaylaComputeCard[];
   maxRuntimeMinutes: number;
   bootGraceMinutes: number;
@@ -61,6 +66,7 @@ export type VastGpuQuote = ComputeGpuQuote;
 
 type EvaluatedCandidate = ComputeCandidate & {
   selectionId: string;
+  expiresAt?: string;
   internalEstimatedMaxCost: number;
   publicHourlyPrice: number;
   publicEstimatedMaxCost: number;
@@ -70,7 +76,8 @@ type EvaluatedCandidate = ComputeCandidate & {
 
 export const quoteComputeGpuJob = async (
   input: GpuExecutionInput,
-  requestedSelectionId?: string
+  requestedSelectionId?: string,
+  owner?: VideoQuoteOwner,
 ): Promise<ComputeGpuQuote> => {
   const { profile, recipePlan, workerImage } = resolveGpuExecutionPlan(input);
   const policy = getGpuBudgetPolicy();
@@ -110,6 +117,13 @@ export const quoteComputeGpuJob = async (
     minReliability: policy.offerReliabilityMin,
   });
 
+  const isVideo = isGpuVideoRecipe(input.recipe);
+  if (isVideo && !owner) return { ...base, reason: 'Cotiza desde tu proyecto de video autenticado.' };
+  const videoScope = isVideo && owner ? vastVideoQuoteScope(input, owner, profile, policy) : null;
+  const ticket = videoScope && requestedSelectionId
+    ? (() => { try { return openVastVideoQuote(requestedSelectionId, videoScope); } catch { return null; } })()
+    : null;
+  const issuedAt = Date.now();
   const selectionScope = computeSelectionScope(input, profile, policy);
   const nominalRuntimeMinutes = profile.maxRuntimeMinutes + policy.bootGraceMinutes;
 
@@ -136,9 +150,16 @@ export const quoteComputeGpuJob = async (
       unavailableReason = 'No entra dentro del saldo protegido actual de Nayla Compute.';
     }
 
+    const isExactVideo = videoScope && candidate.backend === 'vast';
+    const reuseTicket = isExactVideo && ticket && matchesVastVideoQuote(candidate.raw as VastOffer, ticket) && requestedSelectionId;
+    const expiresAt = isExactVideo
+      ? new Date(reuseTicket && ticket ? ticket.expiresAt : Math.floor((issuedAt + VAST_VIDEO_QUOTE_TTL_MS) / 1000) * 1000).toISOString()
+      : undefined;
     return {
-      ...candidate,
-      selectionId: createComputeTargetSelectionId(candidate, selectionScope),
+      ...candidate, expiresAt,
+      selectionId: videoScope && candidate.backend === 'vast'
+        ? (reuseTicket || createVastVideoQuote(candidate.raw as VastOffer, videoScope, issuedAt))
+        : createComputeTargetSelectionId(candidate, selectionScope),
       internalEstimatedMaxCost,
       publicHourlyPrice: toNaylaComputeHourlyPrice(candidate.hourlyPrice),
       publicEstimatedMaxCost: toNaylaComputeEstimatedPrice(
@@ -161,7 +182,8 @@ export const quoteComputeGpuJob = async (
   }
   const recommended = eligible[0] || null;
   const requested = requestedSelectionId
-    ? findComputeTargetBySelectionId(evaluated, requestedSelectionId, selectionScope)
+    ? (videoScope ? evaluated.find((candidate) => candidate.selectionId === requestedSelectionId) ?? null
+      : findComputeTargetBySelectionId(evaluated, requestedSelectionId, selectionScope))
     : null;
 
   if (requestedSelectionId && !requested) {
@@ -169,6 +191,7 @@ export const quoteComputeGpuJob = async (
       ...base,
       cards: evaluated.map((candidate) => ({
         selectionId: candidate.selectionId,
+        expiresAt: candidate.expiresAt,
         providerName: getComputeProviderLabel(candidate.backend),
         gpuName: candidate.gpuName,
         gpuRamGb: candidate.gpuRamGb,
@@ -188,6 +211,7 @@ export const quoteComputeGpuJob = async (
 
   const cards: NaylaComputeCard[] = evaluated.map((candidate) => ({
     selectionId: candidate.selectionId,
+    expiresAt: candidate.expiresAt,
     providerName: getComputeProviderLabel(candidate.backend),
     gpuName: candidate.gpuName,
     gpuRamGb: candidate.gpuRamGb,
@@ -215,6 +239,7 @@ export const quoteComputeGpuJob = async (
       gpuName: selected.gpuName,
       gpuRamGb: selected.gpuRamGb,
       selectedSelectionId: selected.selectionId,
+    expiresAt: selected.expiresAt,
       cards,
       hourlyPrice: selected.publicHourlyPrice,
       estimatedMaxCost: selected.publicEstimatedMaxCost,
@@ -230,6 +255,7 @@ export const quoteComputeGpuJob = async (
     gpuName: selected.gpuName,
     gpuRamGb: selected.gpuRamGb,
     selectedSelectionId: selected.selectionId,
+    expiresAt: selected.expiresAt,
     cards,
     hourlyPrice: selected.publicHourlyPrice,
     estimatedMaxCost: selected.publicEstimatedMaxCost,

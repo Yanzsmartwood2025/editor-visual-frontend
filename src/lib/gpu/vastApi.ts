@@ -118,9 +118,11 @@ export const supportsVastWorker = (offer: VastOffer, profile: GpuProfile) => {
 
 export const searchVastOffers = async (
   profile: GpuProfile,
-  minReliability = 0.95
+  minReliability = 0.95,
+  exactOfferId?: number,
 ): Promise<VastOffer[]> => {
   const body = {
+    ...(exactOfferId !== undefined ? { id: { eq: exactOfferId }, limit: 1 } : {}),
     verified: { eq: true },
     external: { eq: false },
     rentable: { eq: true },
@@ -153,6 +155,11 @@ export const searchVastOffers = async (
     .filter((offer) => Number.isFinite(Number(offer.id)))
     .filter((offer) => Number.isFinite(Number(offer.dph_total)) && Number(offer.dph_total) > 0)
     .filter((offer) => supportsVastWorker(offer, profile))
+    .filter((offer) => exactOfferId === undefined || (
+      Number(offer.id) === exactOfferId && offer.rentable !== false && offer.rented !== true &&
+      offer.verified !== false && offer.external !== true &&
+      (offer.reliability === undefined || Number(offer.reliability) >= minReliability)
+    ))
     .sort((a, b) => Number(a.dph_total) - Number(b.dph_total));
 };
 

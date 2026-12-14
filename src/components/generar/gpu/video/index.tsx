@@ -134,6 +134,14 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
       setUploading(null);
     }
   };
+  const confirmRental = () => {
+    if (!work.quote || (work.quote.expiresAt && Date.parse(work.quote.expiresAt) <= Date.now())) {
+      setRentalReviewId("");
+      return;
+    }
+    setRentalReviewId("");
+    void work.confirm();
+  };
   const rentalReview = work.quote?.cards?.find((card) => card.available &&
     card.selectionId === rentalReviewId && card.selectionId === work.selectedId);
   const result = work.job?.galleryItem;
@@ -423,6 +431,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   if (isSinging) setRentalReviewId(work.selectedId);
                   else void work.confirm();
                 }}
+                onRefresh={() => { setRentalReviewId(""); void work.refreshQuote(); }}
                 confirming={work.busy}
               />
             )}
@@ -433,7 +442,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 <p>Máximo estimado ${rentalReview.estimatedMaxCost.toFixed(3)} para hasta {work.quote.maxRuntimeMinutes} min. La preparación y la espera se cobran. No cambiaremos de máquina automáticamente.</p>
                 <div className="generar-action-row">
                   <button type="button" className="generar-primary-action glass-glow-button" disabled={work.busy || !work.photoAudioReady}
-                    onClick={() => { setRentalReviewId(""); void work.confirm(); }}>CONFIRMAR ALQUILER</button>
+                    onClick={confirmRental}>CONFIRMAR ALQUILER</button>
                   <button type="button" className="generar-secondary-action glass-glow-button" disabled={work.busy}
                     onClick={() => setRentalReviewId("")}>VOLVER SIN ALQUILAR</button>
                 </div>

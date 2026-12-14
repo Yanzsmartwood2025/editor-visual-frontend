@@ -163,7 +163,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
       if (!controller.current?.signal.aborted) setBusy(false);
     }
   };
-  const prepare = (input: VideoDraft) =>
+  const prepare = (input: VideoDraft, selectRecommended = true) =>
     run(async () => {
       if (recovering || recoveryFailed || (job && !terminal.has(job.status)))
         throw new Error("Consulta el trabajo anterior antes de cotizar.");
@@ -175,7 +175,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
       );
       setDraft(input);
       setQuote(result.quote);
-      setSelectedId(result.quote.selectedSelectionId || "");
+      setSelectedId(selectRecommended ? result.quote.selectedSelectionId || "" : "");
     });
   const confirm = () =>
     run(async () => {
@@ -255,6 +255,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
     selectedId,
     setSelectedId: (id: string) => { setSelectedId(id); setError(""); setQuote((old) => old ? {...old, reason: undefined} : old); },
     prepare,
+    refreshQuote: () => draft ? prepare(draft, false) : undefined,
     confirm,
     continueWork,
     idle:

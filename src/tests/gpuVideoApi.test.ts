@@ -196,7 +196,7 @@ it("quotes S2V with two private project assets in image/audio order, with no all
   expect(mocks.quote).toHaveBeenCalledWith(expect.objectContaining({
     recipe: "wan22-speech-to-video", ownedVideoInputs: true,
     inputUrls: ["https://r2.example/fresh.png", "https://r2.example/fresh.mp3"],
-  }), undefined);
+  }), undefined, { userId: "owner", projectId, threadId });
   expect(mocks.start).not.toHaveBeenCalled();
 });
 it("rejects missing, remote or non-audio media before S2V quote or rental", async () => {

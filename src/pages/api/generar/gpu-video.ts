@@ -188,7 +188,7 @@ export default async function handler(
     }
     if (input.operation === "quote") {
       return res.status(200).json({
-        quote: await quoteComputeGpuJob(request, input.computeSelectionId),
+        quote: await quoteComputeGpuJob(request, input.computeSelectionId, { userId: user.uid, projectId: scope.projectId, threadId: scope.threadId }),
       });
     }
     const job = await startComputeGpuJob({

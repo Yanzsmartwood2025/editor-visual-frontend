@@ -90,3 +90,22 @@ Worker images should:
 The generic `VAST_GPU_WORKER_IMAGE` is a fallback. More specialized images can
 be configured with `VAST_IMAGE_WORKER_IMAGE`, `VAST_VIDEO_WORKER_IMAGE`,
 `VAST_AUDIO_WORKER_IMAGE`, and `VAST_3D_WORKER_IMAGE`.
+
+### Exact Vast video confirmation
+
+Video quotes expire after two minutes. The opaque ticket binds the specific
+Vast offer and its hardware, the maximum quoted hourly rate, the configured
+worker and budget policy, and the authenticated project/thread. The server
+queries the [exact Vast offer ID](https://docs.vast.ai/api-reference/search/search-offers)
+rather than searching for it in a new ranked list. It rejects a changed
+machine or higher rate and never picks a replacement.
+
+The existing job primary key makes repeated submission of the same ticket
+idempotent. When Vast accepts the on-demand reservation, the app records its
+instance ID and checks the price Vast reports before handing the worker a
+manifest. An unverified or higher rate triggers cleanup. Vast's
+[on-demand create API](https://docs.vast.ai/api-reference/instances/create-instance)
+does not document an atomic maximum-price field; its `price` input is a bid for
+interruptible instances only. A brief charge can therefore occur if Vast
+accepts and subsequently reports a changed price or cleanup is not immediate.
+This flow never changes the instance type to interruptible.

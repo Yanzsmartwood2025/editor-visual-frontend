@@ -28,8 +28,10 @@ describe('GPU Video Studio', () => {
   });
   it('places a single execution control outside the cards and requires the selected card to be available', () => {
     const panel = source('../components/generar/gpu/GpuQuotePanel.tsx');
-    expect(panel.match(/onClick=\{onConfirm\}/g)).toHaveLength(1);
+    expect(panel.match(/onClick=\{confirmCurrent\}/g)).toHaveLength(1);
     expect(panel).toContain('quote.cards?.length ? selected?.available');
+    expect(panel).toContain('deadline > Date.now()');
+    expect(panel).toContain('!expired && selected?.available');
     expect(panel).toContain('outline:3px solid white');
   });
 });

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   getComputeCardTone,
   getComputeOfferChangedMessage,
@@ -30,6 +30,7 @@ export type GenerarGpuQuote = {
   selectedSelectionId?: string;
   cards?: GenerarGpuQuoteCard[];
   maxRuntimeMinutes: number;
+  expiresAt?: string;
 };
 
 const money = (value?: number, digits = 3) =>
@@ -41,6 +42,7 @@ export default function GpuQuotePanel({
   onSelect,
   onCancel,
   onConfirm,
+  onRefresh,
   confirming,
   message,
 }: {
@@ -49,6 +51,7 @@ export default function GpuQuotePanel({
   onSelect: (selectionId: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
+  onRefresh?: () => void;
   confirming?: boolean;
   message?: string;
 }) {
@@ -64,7 +67,18 @@ export default function GpuQuotePanel({
       : message;
   if (!confirming) previousProviderName.current = selected?.providerName;
 
-  const canConfirm = Boolean(selectedId && (quote.cards?.length ? selected?.available : quote.available));
+  const deadline = Date.parse(quote.expiresAt || '');
+  const [, setClock] = useState(0);
+  useEffect(() => {
+    if (!Number.isFinite(deadline) || deadline <= Date.now()) return;
+    const timer = setTimeout(() => setClock((current) => current + 1), Math.min(2_147_483_647, deadline - Date.now() + 5));
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  const expired = Number.isFinite(deadline) && deadline <= Date.now();
+  const canConfirm = Boolean(!expired && selectedId && (quote.cards?.length ? selected?.available : quote.available));
+  const confirmCurrent = () => {
+    if (canConfirm && !confirming && (!Number.isFinite(deadline) || deadline > Date.now())) onConfirm();
+  };
 
   return (
     <div className="generar-gpu-quote">
@@ -113,7 +127,7 @@ export default function GpuQuotePanel({
                   type="button"
                   className={`generar-gpu-card glass-glow-button is-${tone} ${active ? 'active' : ''}`}
                   onClick={() => { onSelect(card.selectionId); list.current?.scrollTo(0, 0); }}
-                  disabled={!card.available || confirming}
+                  disabled={expired || !card.available || confirming}
                   aria-pressed={active}
                 >
                   <span>
@@ -147,10 +161,17 @@ export default function GpuQuotePanel({
         </div>
       )}
 
-      {selected?.available && (
+      {expired && !confirming && <div className="generar-gpu-inline-confirm" role="status">
+        <strong>Esta cotización venció.</strong>
+        <span className="generar-gpu-selected-copy">Actualiza los precios y elige una tarjeta otra vez. No se hizo ninguna reserva.</span>
+        {onRefresh && <button type="button" className="generar-secondary-action glass-glow-button" onClick={onRefresh}>
+          ACTUALIZAR COTIZACIÓN
+        </button>}
+      </div>}
+      {!expired && selected?.available && (
         <div className="generar-gpu-inline-confirm" aria-live="polite">
           <div className="generar-gpu-selected-copy">{selected.gpuName} · {selected.providerName} · {money(selected.hourlyPrice)}/h · máximo estimado {money(selected.estimatedMaxCost)}</div>
-          <button type="button" className="generar-primary-action glass-glow-button" style={{background:'#fff',color:'#08090b',fontWeight:900}} onClick={onConfirm} disabled={!canConfirm || confirming}>
+          <button type="button" className="generar-primary-action glass-glow-button" style={{background:'#fff',color:'#08090b',fontWeight:900}} onClick={confirmCurrent} disabled={!canConfirm || confirming}>
             {confirming ? 'VERIFICANDO Y RESERVANDO…' : 'EJECUTAR'}
           </button>
         </div>

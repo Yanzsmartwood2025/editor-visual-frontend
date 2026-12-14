@@ -122,6 +122,21 @@ describe('Vast API adapter', () => {
     await expect(getVastInstance(42)).rejects.toThrow('503');
   });
 
+  it('queries an exact documented offer ID with limit 1 and rejects any other result', async () => {
+    process.env.VAST_API_KEY = 'test';
+    const fetchMock = vi.fn(async (_url, init) => {
+      const query = JSON.parse(init.body);
+      expect(query).toMatchObject({ id: { eq: 77 }, limit: 1, rentable: { eq: true } });
+      return Response.json({ offers: [
+        { id: 78, dph_total: 0.2, gpu_ram: 24000 },
+        { id: 77, dph_total: 0.22, gpu_ram: 24000, rented: true },
+      ] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(searchVastOffers(getGpuProfile('video'), 0.95, 77)).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('reads Vast runtime status for startup diagnostics', async () => {
     process.env.VAST_API_KEY = 'vast-secret';
 
