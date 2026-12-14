@@ -185,23 +185,31 @@ export default function useGpuVideo(context: GenerarModuleContext) {
         threadId,
         computeSelectionId: selectedId,
       };
-      const verified = await request(
-        "",
-        "POST",
-        { ...body, operation: "quote" },
-        controller.current?.signal,
-      );
-      setQuote(verified.quote);
-      if (!verified.quote.available)
-        throw new Error(
-          verified.quote.reason || "La GPU cambió. Vuelve a cotizar.",
-        );
-      const result = await request(
-        "",
-        "POST",
-        { ...body, operation: "start" },
-        controller.current?.signal,
-      );
+      // The start endpoint validates the exact signed offer again before renting.
+      // Avoid an extra marketplace round trip between confirmation and reservation.
+      let result;
+      try {
+        result = await request("", "POST", { ...body, operation: "start" }, controller.current?.signal);
+      } catch (startError) {
+        // Recover first: a lost response might mean the machine was already rented.
+        try {
+          const recovered = await request(`?projectId=${projectId}&threadId=${threadId}`);
+          if (recovered.job && !terminal.has(recovered.job.status)) {
+            setJob(recovered.job);
+            setQuote(null);
+            setDraft(null);
+            return;
+          }
+          const fresh = await request("", "POST", { ...body, operation: "quote" });
+          setQuote(fresh.quote);
+          const matching = fresh.quote.cards?.find((card: any) => card.selectionId === selectedId && card.available);
+          setSelectedId(matching?.selectionId || "");
+        } catch {
+          setRecoveryFailed(true);
+          setSelectedId("");
+        }
+        throw startError;
+      }
       setJob(result.job);
       setQuote(null);
       setDraft(null);
@@ -236,7 +244,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
     recoveryFailed,
     error,
     selectedId,
-    setSelectedId,
+    setSelectedId: (id: string) => { setSelectedId(id); setError(""); setQuote((old) => old ? {...old, reason: undefined} : old); },
     prepare,
     confirm,
     continueWork,
