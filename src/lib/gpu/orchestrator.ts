@@ -1424,6 +1424,7 @@ export const getGpuManifest = async ({
     prompt: job.metadata?.request?.prompt || null,
     inputUrls: job.metadata?.request?.inputUrls || [],
     options: job.metadata?.request?.options || {},
+    budgetPilot: job.metadata?.budgetPilot === true,
     deadline: job.lease_expires_at,
     output: outputUpload
       ? {

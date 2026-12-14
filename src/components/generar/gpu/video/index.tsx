@@ -433,7 +433,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
             {!isSinging && !work.quote && !work.running && !work.idle && options.duration === 3 && options.steps === 30 && (
               <details className="gpu-video-advanced" open={pilotReview || undefined}>
                 <summary>Prueba económica con selección inmediata de Vast</summary>
-                <p className="gpu-video-note">Solo para un clip de 3 segundos sin audio. Vast busca y revalida una RTX compatible en la misma operación. No hay reintentos ni cambio automático después de iniciar una reserva. El presupuesto es estimado, no una garantía de facturación.</p>
+                <p className="gpu-video-note">Solo para un clip de 3 segundos sin audio, en 480 × 864 vertical u 864 × 480 horizontal. Vast busca y revalida una RTX compatible en la misma operación. No hay reintentos ni cambio automático después de iniciar una reserva. El presupuesto es estimado, no una garantía de facturación.</p>
                 <label>Presupuesto estimado máximo (USD)
                   <input type="number" min="0.05" max="1" step="0.01" value={pilotBudget} disabled={frozen}
                     onChange={(event) => { setPilotBudget(event.target.value); setPilotReview(false); }} />
