@@ -4,7 +4,13 @@ export default function GenerarStyles() {
       .generar-workspace {
         position: fixed;
         inset: 0;
-        z-index: 12000;
+        z-index: 2147482999;
+        height: 100dvh;
+        box-sizing: border-box;
+        touch-action: pan-y;
+        overscroll-behavior: contain;
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
         color: #fff;
         display: flex;
         flex-direction: column;
@@ -12,7 +18,7 @@ export default function GenerarStyles() {
         background:
           radial-gradient(circle at 18% 8%, rgba(var(--glow-color-rgb), .09), transparent 34%),
           radial-gradient(circle at 86% 78%, rgba(var(--glow-color-rgb), .055), transparent 30%),
-          rgba(2, 3, 5, .91);
+          #020305;
         backdrop-filter: blur(calc(var(--glass-blur) * .75));
         -webkit-backdrop-filter: blur(calc(var(--glass-blur) * .75));
       }
