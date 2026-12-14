@@ -17,8 +17,5 @@ COPY gpu-workers/wan22/run-job.py /opt/nayla/wan_common.py
 COPY --chmod=755 gpu-workers/wan22-s2v/run-job.py /opt/nayla/run-job.py
 # Upstream initializes CUDA at import even for --help. CPU CI verifies imports
 # that do not require a driver, CLI syntax, and real FFmpeg encoders instead.
-RUN ln -sf /usr/bin/ffmpeg /usr/local/bin/ffmpeg && ln -sf /usr/bin/ffprobe /usr/local/bin/ffprobe \\
-    && ln -s /opt/nayla/run-job.py /opt/nayla/run-job \\
-    && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264 \\
-    && python -c 'import torch, torchaudio, torchvision, diffusers, peft, transformers, flash_attn' \\
-    && python -m py_compile /opt/Wan2.2/generate.py /opt/nayla/run-job.py
+RUN ln -sf /usr/bin/ffmpeg /usr/local/bin/ffmpeg && ln -sf /usr/bin/ffprobe /usr/local/bin/ffprobe && ln -s /opt/nayla/run-job.py /opt/nayla/run-job && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264
+RUN python -c 'import torch, torchaudio, torchvision, diffusers, peft, transformers, flash_attn' && python -m py_compile /opt/Wan2.2/generate.py /opt/nayla/run-job.py
