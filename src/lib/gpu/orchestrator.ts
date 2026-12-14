@@ -27,9 +27,7 @@ import { resolveGpuExecutionPlan } from './planner';
 import {
   createVastInstance,
   destroyVastInstance,
-  getVastAccountSummary,
   getVastInstance,
-  searchVastOffers,
 } from './vastApi';
 import {
   sanitizeNaylaPublicText,
@@ -39,7 +37,6 @@ import {
 import {
   createComputeTargetSelectionId,
   findComputeTargetBySelectionId,
-  findOfferByComputeSelectionId,
 } from './selection';
 import { getComputeCatalog, type ComputeCandidate } from './computeCatalog';
 import {
@@ -402,12 +399,14 @@ export const startVastGpuJob = async ({
   threadId,
   input,
   appBaseUrl,
+  candidate,
 }: {
   userId: string;
   projectId?: string;
   threadId?: string;
   input: GpuJobInput;
   appBaseUrl: string;
+  candidate: ComputeCandidate;
 }) => {
   const baseUrl = normalizeAppBaseUrl(appBaseUrl);
   const { profile, recipePlan, workerImage } = resolveGpuExecutionPlan(input);
@@ -432,18 +431,13 @@ export const startVastGpuJob = async ({
     );
   }
 
-  const [account, offers] = await Promise.all([
-    getVastAccountSummary(),
-    searchVastOffers(profile, policy.offerReliabilityMin),
-  ]);
-
-  const offer = findOfferByComputeSelectionId(offers, input.computeSelectionId);
-  if (!offer) {
-    throw new Error(
-      input.computeSelectionId
-        ? 'La GPU seleccionada ya no está disponible. Vuelve a cotizar y elige otra tarjeta.'
-        : 'No encontré una GPU compatible para ' + input.workload + '.'
-    );
+  // startComputeGpuJob just checked the signed exact offer against the live catalog.
+  // Use that same snapshot; the provider's reservation request is the final availability check.
+  const offer = candidate.raw as import('./vastApi').VastOffer;
+  const account = { balance: candidate.balanceUsd };
+  if (candidate.backend !== 'vast' || !offer.id ||
+      createComputeTargetSelectionId(candidate) !== input.computeSelectionId) {
+    throw new Error('La selección GPU no coincide con la oferta verificada.');
   }
 
   const hourlyPrice = Number(offer.dph_total);
@@ -1103,6 +1097,7 @@ export const startComputeGpuJob = async ({
       threadId,
       input: exactInput,
       appBaseUrl,
+      candidate: selected,
     });
   }
 
