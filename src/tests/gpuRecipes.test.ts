@@ -39,6 +39,15 @@ describe('GPU recipes', () => {
     ).toThrow('no acepta archivos');
   });
 
+  it('bounds the Wan bootstrap and reports installation failure before the worker runs', () => {
+    const script = buildRecipeBootstrap(getGpuRecipePlan('video', 'wan22-image-to-video')!);
+    expect(script).toContain('for attempt in range(3)');
+    expect(script).toContain('timeout=15');
+    expect(script).toContain('NAYLA_GPU_CALLBACK_URL');
+    expect(script).toContain('"status": "failed"');
+    expect(script).toContain('raise SystemExit(1)');
+  });
+
   it('never lets a recipe relax the global hourly price cap', () => {
     const original = process.env.VAST_MAX_HOURLY_USD;
     process.env.VAST_MAX_HOURLY_USD = '0.20';
