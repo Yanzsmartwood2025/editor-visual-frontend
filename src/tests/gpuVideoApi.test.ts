@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   scope: vi.fn(),
   media: vi.fn(),
   quote: vi.fn(),
+  preflight: vi.fn(),
   start: vi.fn(),
   saved: vi.fn(),
   status: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("../lib/r2", () => ({
     url: key === "owned-audio" ? "https://r2.example/fresh.mp3" : "https://r2.example/fresh.png",
   }),
 }));
+vi.mock("../lib/gpu/vastVideoPreflight", () => ({ preflightVastVideoQuote: mocks.preflight }));
 vi.mock("../lib/gpu/quote", () => ({ quoteComputeGpuJob: mocks.quote }));
 vi.mock("../lib/gpu/orchestrator", () => ({
   startComputeGpuJob: mocks.start,
@@ -221,4 +223,16 @@ it("returns S2V capabilities as disabled without a deployed worker", async () =>
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("preflights an owned quote without calling the allocation or job-store paths", async () => {
+  mocks.preflight.mockResolvedValue({ canRent: false, code: "reissued_offer" });
+  const result = await invoke({ ...body, operation: "preflight", computeSelectionId: "a".repeat(43) } as any);
+  expect(result.code).toBe(200);
+  expect(result.data.preflight).toEqual({ canRent: false, code: "reissued_offer" });
+  expect(mocks.preflight).toHaveBeenCalledWith(expect.objectContaining({
+    recipe: "wan22-image-to-video",
+  }), { userId: "owner", projectId, threadId }, "a".repeat(43));
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.status).not.toHaveBeenCalled();
 });

@@ -85,10 +85,16 @@ export function openVastVideoQuote(ticket: string, scope: string, now = Date.now
   }
 }
 
+export function matchesVastVideoHardware(
+  offer: VastOffer, ticket: ReturnType<typeof openVastVideoQuote>,
+) {
+  return hardware(offer).equals(ticket.hardware);
+}
+
 export function matchesVastVideoQuote(
   offer: VastOffer, ticket: ReturnType<typeof openVastVideoQuote>,
 ) {
   const rate = Number(offer.dph_total);
-  return Number(offer.id) === ticket.offerId && hardware(offer).equals(ticket.hardware) &&
+  return Number(offer.id) === ticket.offerId && matchesVastVideoHardware(offer, ticket) &&
     Number.isFinite(rate) && rate > 0 && rate <= ticket.maxHourly;
 }

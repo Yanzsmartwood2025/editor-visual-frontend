@@ -120,6 +120,7 @@ export const searchVastOffers = async (
   profile: GpuProfile,
   minReliability = 0.95,
   exactOfferId?: number,
+  observe?: (rows: readonly VastOffer[]) => void,
 ): Promise<VastOffer[]> => {
   const body = {
     ...(exactOfferId !== undefined ? { id: { eq: exactOfferId }, limit: 1 } : {}),
@@ -146,12 +147,15 @@ export const searchVastOffers = async (
     allocated_storage: profile.diskGb,
   };
 
-  const payload = await vastRequest<{ offers?: VastOffer[] }>('/bundles/', {
+  const payload = await vastRequest<{ offers?: VastOffer[] | VastOffer }>('/bundles/', {
     method: 'POST',
     body: JSON.stringify(body),
   });
 
-  return (payload.offers || [])
+  // The provider documents a single-object shape as well as listing arrays.
+  const rows = Array.isArray(payload.offers) ? payload.offers : payload.offers ? [payload.offers] : [];
+  observe?.(rows);
+  return rows
     .filter((offer) => Number.isFinite(Number(offer.id)))
     .filter((offer) => Number.isFinite(Number(offer.dph_total)) && Number(offer.dph_total) > 0)
     .filter((offer) => supportsVastWorker(offer, profile))

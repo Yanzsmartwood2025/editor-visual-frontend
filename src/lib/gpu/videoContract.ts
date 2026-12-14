@@ -28,7 +28,7 @@ export const gpuVideoRequestSchema = z
     audioMediaId: z.string().uuid().optional(),
     prompt: z.string().trim().min(3).max(1500),
     options: gpuVideoOptionsSchema,
-    operation: z.enum(["quote", "start", "continue"]),
+    operation: z.enum(["quote", "start", "continue", "preflight"]),
     jobId: z.string().uuid().optional(),
     computeSelectionId: z.string().min(20).max(128).optional(),
   })
@@ -37,7 +37,7 @@ export const gpuVideoRequestSchema = z
     "Falta la sesión GPU.",
   )
   .refine(
-    (value) => value.operation !== "start" || !!value.computeSelectionId,
+    (value) => !["start", "preflight"].includes(value.operation) || !!value.computeSelectionId,
     "Primero elige una cotización GPU.",
   )
   .refine(

@@ -26,7 +26,7 @@ vi.mock('../lib/r2', () => ({
 const input = { workload: 'video' as const, recipe: 'wan22-image-to-video', prompt: 'Fixed full body frame',
   inputUrls: ['https://r2.example/still.png'], options: { duration: 3 } };
 const owner = { userId: 'owner', projectId: 'project', threadId: 'thread' };
-const offer = { id: 12345, machine_id: 33, gpu_name: 'RTX 3090', num_gpus: 1, gpu_ram: 24000, dph_total: 0.221 };
+const offer = { id: 12345, machine_id: 33, gpu_name: 'RTX 3090', num_gpus: 1, gpu_ram: 24000, dph_total: 0.221, cpu_ram: 64000, disk_space: 80, cpu_arch: 'amd64', compute_cap: 860, cuda_max_good: 12.4 };
 function quoteScope(context = owner) {
   const { profile } = resolveGpuExecutionPlan(input);
   return vastVideoQuoteScope(input, context, profile, getGpuBudgetPolicy());
@@ -72,7 +72,7 @@ it('prices and reserves exactly the approved offer, even if it is missing from t
   mocks.search.mockResolvedValue([{ ...offer, dph_total: 0.219 }]);
   mocks.inspect.mockResolvedValue({ dph_total: 0.219 });
   expect((await start(ticket)).status).toBe('booting');
-  expect(mocks.search).toHaveBeenCalledWith(expect.objectContaining({ minGpuRamGb: 24 }), expect.any(Number), offer.id);
+  expect(mocks.search).toHaveBeenCalledWith(expect.objectContaining({ minGpuRamGb: 24 }), expect.any(Number), offer.id, expect.any(Function));
   expect(mocks.broadCatalog).not.toHaveBeenCalled();
   expect(mocks.insert).toHaveBeenCalledWith(expect.objectContaining({ offer_id: offer.id, hourly_price: 0.219 }));
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offerId: offer.id }));
@@ -87,18 +87,18 @@ it('rechecks a live exact match in the standard search when Vast omits the targe
 
 it('does not accept a different machine or higher rate from the standard search', async () => {
   mocks.search.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...offer, id: 999 }, { ...offer, dph_total: 0.23 }]);
-  await expect(start(ticketFor())).rejects.toThrow('misma GPU');
+  await expect(start(ticketFor())).rejects.toThrow('[price_increased]');
   expect(mocks.create).not.toHaveBeenCalled();
 });
 
 it.each([
-  ['replacement', { ...offer, id: 54321, dph_total: 0.2 }],
-  ['price increase', { ...offer, dph_total: 0.222 }],
-  ['machine changed', { ...offer, machine_id: 100 }],
-  ['GPU changed', { ...offer, gpu_name: 'RTX 4090' }],
-])('fails closed if the provider returns %s', async (_case, offerResult) => {
+  ['replacement', { ...offer, id: 54321, dph_total: 0.2 }, 'reissued_offer'],
+  ['price increase', { ...offer, dph_total: 0.222 }, 'price_increased'],
+  ['machine changed', { ...offer, machine_id: 100 }, 'hardware_mismatch'],
+  ['GPU changed', { ...offer, gpu_name: 'RTX 4090' }, 'hardware_mismatch'],
+])('fails closed if the provider returns %s', async (_case, offerResult, reason) => {
   mocks.search.mockResolvedValue([offerResult]);
-  await expect(start(ticketFor())).rejects.toThrow('misma GPU');
+  await expect(start(ticketFor())).rejects.toThrow('[' + reason + ']');
   expect(mocks.broadCatalog).not.toHaveBeenCalled();
   expect(mocks.insert).not.toHaveBeenCalled();
   expect(mocks.create).not.toHaveBeenCalled();

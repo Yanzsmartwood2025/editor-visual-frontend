@@ -1,3 +1,4 @@
+import { inspectVastVideoOffer } from './vastVideoPreflight';
 import { matchesVastVideoQuote, openVastVideoQuote, vastVideoQuoteScope } from './vastVideoQuote';
 import { isGpuVideoRecipe } from './videoContract';
 import { newVideoSession, getVideoSession, updateVideoSession, VIDEO_IDLE_MS, canContinueVideo } from './videoSession';
@@ -30,7 +31,6 @@ import {
   destroyVastInstance,
   getVastInstance,
   getVastAccountSummary,
-  searchVastOffers,
   type VastOffer,
 } from './vastApi';
 import {
@@ -1111,14 +1111,9 @@ export const startComputeGpuJob = async ({
     // A provider-side ID filter can omit offers returned by the standard search.
     // In either response, accept only the authenticated ID, hardware and rate.
     const account = await getVastAccountSummary();
-    const direct = await searchVastOffers(profile, policy.offerReliabilityMin, videoTicket.offerId);
-    let exact = direct.find((offer) => matchesVastVideoQuote(offer, videoTicket));
-    if (!exact && direct.length === 0 && Date.now() < videoTicket.expiresAt) {
-      const market = await searchVastOffers(profile, policy.offerReliabilityMin);
-      exact = market.find((offer) => matchesVastVideoQuote(offer, videoTicket));
-    }
+    const { offer: exact, diagnostic } = await inspectVastVideoOffer(profile, policy, videoTicket);
     if (!exact) {
-      throw new Error('La misma GPU ya no está disponible con las condiciones aprobadas. No se alquiló otra.');
+      throw new Error(diagnostic.reason + ' [' + diagnostic.code + ']');
     }
     return startVastGpuJob({
       userId, projectId, threadId, input, appBaseUrl,

@@ -15,6 +15,11 @@ const imagePrompt = "Movimiento corporal natural. Conservar el rostro, el cabell
 const concertPrompt = "Aria canta siguiendo el audio. Plano fijo, alejado y de cuerpo entero, de la cabeza a las botas. Mantener el rostro, la trenza, el vestuario y el fondo verde uniforme. Gestos naturales, sin cortes ni zoom.";
 type StudioMode = "image" | "sing";
 const singingRecipe = "wan22-speech-to-video";
+const preflightLabels: Record<string, string> = {
+  rows: "Ofertas recibidas", eligibleRows: "Ofertas elegibles", sameOfferId: "Misma oferta",
+  sameHardware: "Mismo hardware", askAliasOnly: "Referencia alternativa",
+  sameHardwareDifferentId: "Hardware coincidente con otra oferta", providerError: "Error del proveedor",
+};
 const stages: Record<string, string> = {
   renting: "Reservando GPU",
   booting: "Preparando el motor",
@@ -435,6 +440,26 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 onRefresh={() => { setRentalReviewId(""); void work.refreshQuote(); }}
                 confirming={work.busy}
               />
+            )}
+            {work.quote && work.selectedId && (
+              <section className="gpu-video-audio" aria-label="Verificación de disponibilidad">
+                <button type="button" className="generar-secondary-action glass-glow-button" disabled={work.busy}
+                  onClick={() => void work.preflight()}>COMPROBAR SIN ALQUILAR</button>
+                {work.preflightResult && <div role="status">
+                  <p>{work.preflightResult.canRent ? "Vast confirmó la oferta en esta consulta; aún no se alquiló." :
+                    (typeof work.preflightResult.reason === "string" ? work.preflightResult.reason : "Vast no pudo confirmar la oferta; no se alquiló.")}</p>
+                  {typeof work.preflightResult.code === "string" && <small>Diagnóstico de Vast: {work.preflightResult.code}</small>}
+                  {(["direct", "market"] as const).map((kind) => {
+                    const result = work.preflightResult?.[kind];
+                    if (!result || typeof result !== "object") return null;
+                    return <details key={kind}><summary>{kind === "direct" ? "Búsqueda exacta" : "Búsqueda general"}</summary>
+                      <dl>{Object.entries(result).filter(([key, value]) => preflightLabels[key] &&
+                        (typeof value === "boolean" || typeof value === "number")).map(([key, value]) =>
+                        <div key={key}><dt>{preflightLabels[key]}</dt><dd>{typeof value === "boolean" ? (value ? "Sí" : "No") : value}</dd></div>)}</dl>
+                    </details>;
+                  })}
+                </div>}
+              </section>
             )}
             {rentalReview && work.quote && (
               <section className="generar-status-card gpu-video-rental-review" aria-labelledby="gpu-video-rental-heading" aria-live="polite">

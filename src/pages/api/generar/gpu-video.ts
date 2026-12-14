@@ -1,3 +1,4 @@
+import { preflightVastVideoQuote } from "../../../lib/gpu/vastVideoPreflight";
 import {
   continueVideoSession,
   getVideoSession,
@@ -159,6 +160,12 @@ export default async function handler(
       options: input.options,
       computeSelectionId: input.computeSelectionId,
     };
+    if (input.operation === "preflight") {
+      const preflight = await preflightVastVideoQuote(request, {
+        userId: user.uid, projectId: scope.projectId, threadId: scope.threadId,
+      }, input.computeSelectionId!);
+      return res.status(200).json({ preflight });
+    }
     if (input.operation === "continue") {
       const saved = await getGpuJobForUser(input.jobId!, user.uid);
       if (

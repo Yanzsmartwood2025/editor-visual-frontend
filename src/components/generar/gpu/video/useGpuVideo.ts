@@ -35,6 +35,7 @@ const terminal = new Set(["completed", "failed", "expired", "cancelled"]);
 export default function useGpuVideo(context: GenerarModuleContext) {
   const { session, projectId, threadId } = context;
   const [quote, setQuote] = useState<GenerarGpuQuote | null>(null);
+  const [preflightResult, setPreflightResult] = useState<Record<string, unknown> | null>(null);
   const [draft, setDraft] = useState<VideoDraft | null>(null);
   const [photoAudioReady, setPhotoAudioReady] = useState(false);
   const [job, setJob] = useState<VideoJob | null>(null);
@@ -174,8 +175,20 @@ export default function useGpuVideo(context: GenerarModuleContext) {
         controller.current?.signal,
       );
       setDraft(input);
+      setPreflightResult(null);
       setQuote(result.quote);
       setSelectedId(selectRecommended ? result.quote.selectedSelectionId || "" : "");
+    });
+  const preflight = () =>
+    run(async () => {
+      if (!draft || !selectedId || recovering || recoveryFailed) return;
+      setPreflightResult(null);
+      const result = await request("", "POST", {
+        ...draft, projectId, threadId, operation: "preflight", computeSelectionId: selectedId,
+      }, controller.current?.signal);
+      const details = result.preflight || result;
+      if (typeof details?.canRent !== "boolean") throw new Error("Vast no devolvió un diagnóstico verificable.");
+      setPreflightResult(details);
     });
   const confirm = () =>
     run(async () => {
@@ -247,13 +260,15 @@ export default function useGpuVideo(context: GenerarModuleContext) {
     });
   return {
     quote,
+    preflight,
+    preflightResult,
     photoAudioReady,
     job,
     busy: busy || recovering,
     recoveryFailed,
     error,
     selectedId,
-    setSelectedId: (id: string) => { setSelectedId(id); setError(""); setQuote((old) => old ? {...old, reason: undefined} : old); },
+    setSelectedId: (id: string) => { setSelectedId(id); setPreflightResult(null); setError(""); setQuote((old) => old ? {...old, reason: undefined} : old); },
     prepare,
     refreshQuote: () => draft ? prepare(draft, false) : undefined,
     confirm,
@@ -265,6 +280,7 @@ export default function useGpuVideo(context: GenerarModuleContext) {
     cancel,
     refresh: () => run(refresh),
     clearQuote: () => {
+      setPreflightResult(null);
       setQuote(null);
       setDraft(null);
     },
