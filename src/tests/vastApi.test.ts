@@ -5,6 +5,7 @@ import {
   getVastAccountSummary,
   getVastInstance,
   searchVastOffers,
+  VAST_COLD_VIDEO_MIN_DOWNLOAD_SCORE,
 } from '../lib/gpu/vastApi';
 import { getGpuProfile } from '../lib/gpu/profiles';
 
@@ -108,6 +109,24 @@ describe('Vast API adapter', () => {
     const { getGpuRecipePlan } = await import('../lib/gpu/recipes');
     const profile = getGpuRecipePlan('video', 'wan22-image-to-video')!.profile;
     expect((await searchVastOffers(profile)).map(offer => offer.id)).toEqual([1]);
+  });
+
+  it('excludes slow or unreported network speeds only when a cold-start pilot requires it', async () => {
+    process.env.VAST_API_KEY = 'test';
+    const fetchMock = vi.fn(async (_url, init) => {
+      return Response.json({ offers: [
+        { id: 1, dph_total: 0.2, inet_down: 211.1 },
+        { id: 2, dph_total: 0.21 },
+        { id: 3, dph_total: 0.22, inet_down: 499 },
+        { id: 4, dph_total: 0.23, inet_down: VAST_COLD_VIDEO_MIN_DOWNLOAD_SCORE },
+      ] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const profile = getGpuProfile('video');
+    expect((await searchVastOffers(profile)).map(row => row.id)).toEqual([1, 2, 3, 4]);
+    const result = await searchVastOffers(profile, 0.95, undefined, undefined, VAST_COLD_VIDEO_MIN_DOWNLOAD_SCORE);
+    expect(result.map(row => row.id)).toEqual([4]);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).inet_down).toEqual({ gte: 500 });
   });
 
   it('treats an explicit Vast 404 as absent, but not malformed data or API failures', async () => {

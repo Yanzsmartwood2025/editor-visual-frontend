@@ -36,6 +36,7 @@ import {
   type VastOffer,
   searchVastOffers,
   supportsVastWorker,
+  VAST_COLD_VIDEO_MIN_DOWNLOAD_SCORE,
 } from './vastApi';
 import {
   sanitizeNaylaPublicText,
@@ -483,7 +484,9 @@ export const startBudgetPilotGpuVideo = async ({
   if (!Number.isFinite(account.balance)) throw new Error('No se pudo verificar el saldo GPU.');
   // One live response and one deterministic candidate. Do not re-search or
   // walk the list after a provider error; this authorization is for one attempt.
-  const offers = await searchVastOffers(profile, policy.offerReliabilityMin);
+  const offers = await searchVastOffers(
+    profile, policy.offerReliabilityMin, undefined, undefined, VAST_COLD_VIDEO_MIN_DOWNLOAD_SCORE,
+  );
   const chosen = offers.flatMap((offer) => {
     const rate = Number(offer.dph_total);
     const name = String(offer.gpu_name || '').trim();
@@ -500,7 +503,7 @@ export const startBudgetPilotGpuVideo = async ({
       account.balance - estimated - transfer >= policy.minBalanceReserveUsd
       ? [{ offer, rate, publicEstimate }] : [];
   }).sort((a, b) => a.publicEstimate - b.publicEstimate || a.rate - b.rate || Number(a.offer.id) - Number(b.offer.id))[0];
-  if (!chosen) throw new Error('No hay una RTX compatible en el presupuesto aprobado. No se alquiló ninguna máquina.');
+  if (!chosen) throw new Error('No hay una RTX compatible con descarga rápida en el presupuesto aprobado. No se alquiló ninguna máquina.');
   const selectionId = createVastVideoQuote(chosen.offer,
     vastVideoQuoteScope(input, { userId, projectId, threadId }, profile, policy));
   return startVastGpuJob({

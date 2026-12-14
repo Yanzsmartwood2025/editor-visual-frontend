@@ -116,11 +116,21 @@ export const supportsVastWorker = (offer: VastOffer, profile: GpuProfile) => {
     Number(offer.disk_space) >= profile.diskGb;
 };
 
+// The 5B video worker downloads roughly 34 GB of weights in a cold start.
+// A host's benchmark is not a guarantee of real Hugging Face throughput.
+// Keep the minimum specific to disposable budget pilots, not regular quotes.
+export const VAST_COLD_VIDEO_MIN_DOWNLOAD_SCORE = 500;
+export const hasVastDownloadHeadroom = (offer: VastOffer, minimum: number) => {
+  const score = Number(offer.inet_down);
+  return Number.isFinite(score) && score >= minimum;
+};
+
 export const searchVastOffers = async (
   profile: GpuProfile,
   minReliability = 0.95,
   exactOfferId?: number,
   observe?: (rows: readonly VastOffer[]) => void,
+  minDownloadScore?: number,
 ): Promise<VastOffer[]> => {
   const body = {
     ...(exactOfferId !== undefined ? { id: { eq: exactOfferId }, limit: 1 } : {}),
@@ -139,6 +149,7 @@ export const searchVastOffers = async (
       compute_cap: { gte: profile.cudaWorker.minComputeCap, lte: profile.cudaWorker.maxComputeCap },
     } : {}),
     reliability: { gte: minReliability },
+    ...(minDownloadScore ? { inet_down: { gte: minDownloadScore } } : {}),
     order: [
       ['dph_total', 'asc'],
       ['reliability', 'desc'],
@@ -159,6 +170,7 @@ export const searchVastOffers = async (
     .filter((offer) => Number.isFinite(Number(offer.id)))
     .filter((offer) => Number.isFinite(Number(offer.dph_total)) && Number(offer.dph_total) > 0)
     .filter((offer) => supportsVastWorker(offer, profile))
+    .filter((offer) => !minDownloadScore || hasVastDownloadHeadroom(offer, minDownloadScore))
     .filter((offer) => exactOfferId === undefined || (
       Number(offer.id) === exactOfferId && offer.rentable !== false && offer.rented !== true &&
       offer.verified !== false && offer.external !== true &&
