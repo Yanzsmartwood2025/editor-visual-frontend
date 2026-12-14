@@ -102,6 +102,7 @@ describe('Vast API adapter', () => {
         { ...valid, id: 6, cpu_ram: 32000 }, { ...valid, id: 7, disk_space: 70 },
         { ...valid, id: 8, compute_cap: undefined }, { ...valid, id: 9, dph_total: 0 },
         { ...valid, id: 10, num_gpus: 2 }, { ...valid, id: 11, num_gpus: undefined },
+        { ...valid, id: 12, gpu_name: 'CMP 170HX', gpu_ram: 65536 },
       ] });
     }));
     const { getGpuRecipePlan } = await import('../lib/gpu/recipes');
