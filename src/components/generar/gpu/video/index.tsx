@@ -8,6 +8,7 @@ import {
 } from "../../../../lib/gpu/videoContract";
 import GpuQuotePanel from "../GpuQuotePanel";
 import useGpuVideo from "./useGpuVideo";
+import SpeechGpuPreview from "./SpeechGpuPreview";
 import VideoStyles from "./VideoStyles";
 import { buildVideoPrompt, cameraDirections, videoStudioModes } from "../../../../lib/gpu/videoStudio";
 const imagePrompt = "Movimiento corporal natural. Conservar el rostro, el cabello, la ropa y el fondo de la fotografía.";
@@ -374,9 +375,12 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               tendrás hasta dos minutos para enviar otro video o cerrar la GPU;
               la espera también consume alquiler.
             </p>
-            {isSinging && !work.photoAudioReady && <p role="status" className="gpu-video-note">
-              El motor de canto todavía no está disponible para cotizar. No se puede alquilar una máquina en este modo hasta validar el entorno de ejecución.
-            </p>}
+            {isSinging && !work.photoAudioReady && <>
+              <p role="status" className="gpu-video-note">
+                El motor de canto aún no está habilitado para generar. No se puede alquilar una máquina en este modo hasta validar el entorno de ejecución.
+              </p>
+              <SpeechGpuPreview session={session} />
+            </>}
             {!work.quote && (
               <button
                 type="button"
