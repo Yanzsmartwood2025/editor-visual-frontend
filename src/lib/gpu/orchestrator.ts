@@ -132,7 +132,7 @@ const destroyComputeInstance = async (job: GpuJobRow): Promise<void> => {
 
 // A paid resource must never be marked destroyed merely because a delete was attempted.
 // Keep its provider ID recoverable by the janitor if cleanup fails.
-const cleanupFailedRental = async (
+export const cleanupFailedRental = async (
   job: GpuJobRow,
   resource: { instance_id?: number; runpodPodId?: string; vultrInstanceId?: string },
   error: unknown
