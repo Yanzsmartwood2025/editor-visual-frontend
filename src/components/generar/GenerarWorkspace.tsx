@@ -1,4 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { FirebaseSession } from '../../lib/firebaseClient';
 import GenerarIcon from './GenerarIcon';
 import GenerarStyles from './GenerarStyles';
@@ -16,6 +17,7 @@ const GpuWorkspace = lazy(() => import('./gpu/GpuWorkspace'));
 
 type Props = {
   onClose: () => void;
+  initialGpuVideo?: boolean;
   session: FirebaseSession | null;
   projectId: string | null;
   threadId: string | null;
@@ -27,6 +29,7 @@ type Props = {
 
 export default function GenerarWorkspace({
   onClose,
+  initialGpuVideo = false,
   session,
   projectId,
   threadId,
@@ -35,8 +38,8 @@ export default function GenerarWorkspace({
   selectedMediaIds,
   threeDStudio,
 }: Props) {
-  const [engine, setEngine] = useState<GenerarEngine | null>(null);
-  const [module, setModule] = useState<GenerarModule | null>(null);
+  const [engine, setEngine] = useState<GenerarEngine | null>(initialGpuVideo ? 'gpu' : null);
+  const [module, setModule] = useState<GenerarModule | null>(initialGpuVideo ? 'video' : null);
 
   const chooseEngine = (next: GenerarEngine) => {
     setModule(null);
@@ -65,8 +68,9 @@ export default function GenerarWorkspace({
     onReturnToNayla: onClose,
   };
 
-  return (
-    <div className="generar-workspace" role="dialog" aria-modal="true" aria-label="Generar">
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <div className="generar-workspace" data-no-edge-swipe role="dialog" aria-modal="true" aria-label="Generar">
       <GenerarStyles />
 
       {!immersiveAudio ? <header className="generar-header">
@@ -135,6 +139,6 @@ export default function GenerarWorkspace({
           </ModuleBreaker>
         </Suspense>
       )}
-    </div>
+    </div>, document.body
   );
 }

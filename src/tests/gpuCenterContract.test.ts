@@ -40,3 +40,22 @@ describe('TripoSR full-body quality defaults', () => {
     expect(worker).toContain('Preparando cuerpo completo');
   });
 });
+
+
+describe('GPU mobile overlay', () => {
+  it('renders the modal outside the editor toolbar and links directly to GPU video', () => {
+    const launcher = read('src/components/GpuCenterLauncher.tsx');
+    expect(launcher).toContain('open && session && createPortal(');
+    expect(launcher).toContain('document.body');
+    expect(launcher).toContain('nayla:open-gpu-video');
+    expect(read('src/pages/index.tsx')).toContain('initialGpuVideo={directGpuVideo > 0}');
+    expect(read('src/components/generar/GenerarWorkspace.tsx')).toContain("initialGpuVideo ? 'video' : null");
+  });
+  it('uses a scrollable full-viewport surface and isolates editor gestures', () => {
+    const center = read('src/components/GpuCenter.tsx');
+    expect(center).toContain('data-no-edge-swipe');
+    expect(center).toContain('overflow-y:auto');
+    expect(center).toContain('GENERAR VIDEO · SUBIR FOTO');
+    expect(read('src/components/generar/GenerarStyles.tsx')).toContain('height: 100dvh');
+  });
+});

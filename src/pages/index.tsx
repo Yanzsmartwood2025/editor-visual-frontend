@@ -319,6 +319,18 @@ export default function NaylaCore() {
   };
 
   const [mainNav, setMainNav] = useState<string>('boveda');
+  const [directGpuVideo, setDirectGpuVideo] = useState(0);
+  useEffect(() => {
+    const openGpuVideo = () => {
+      setDirectGpuVideo((current) => current + 1);
+      setMainNav('generar');
+      setIsChatOpen(false);
+      setIsSubPanelOpen(false);
+      setSubTool(null);
+    };
+    window.addEventListener('nayla:open-gpu-video', openGpuVideo);
+    return () => window.removeEventListener('nayla:open-gpu-video', openGpuVideo);
+  }, []);
   const [subTool, setSubTool] = useState<string | null>(null);
   const [isVideoExpanded, setIsVideoExpanded] = useState<boolean>(false);
   const diagnosticsAdmin = isDiagnosticsAdmin(session?.user?.email);
@@ -6251,6 +6263,8 @@ if (!session) {
             )}
             {mainNav === 'generar' && (
               <GenerarWorkspace
+                key={directGpuVideo}
+                initialGpuVideo={directGpuVideo > 0}
                 session={session}
                 projectId={activeProjectId}
                 threadId={activeThreadId}
@@ -6286,7 +6300,7 @@ if (!session) {
                     setModelo3dActivoId(asset.id);
                   },
                 }}
-                onClose={() => { setMainNav('boveda'); setIsSubPanelOpen(false); setSubTool(null); }}
+                onClose={() => { setDirectGpuVideo(0); setMainNav('boveda'); setIsSubPanelOpen(false); setSubTool(null); }}
               />
             )}
             <DiagnosticsClientReporter session={session} />

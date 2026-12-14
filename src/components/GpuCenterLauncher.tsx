@@ -131,20 +131,24 @@ export default function GpuCenterLauncher() {
           )}
         </div>
       </button>
-      {open && session && (
+      {open && session && createPortal(
         <GpuCenter
           session={session}
+          onGenerateVideo={() => {
+            setOpen(false);
+            window.dispatchEvent(new CustomEvent('nayla:open-gpu-video'));
+          }}
           onClose={() => {
             setOpen(false);
             void refreshCount();
           }}
-        />
+        />, document.body
       )}
-      {open && !session && (
+      {open && !session && createPortal(
         <div
           role="dialog"
           aria-modal="true"
-          style={{ position: 'fixed', inset: 0, zIndex: 350000, background: 'rgba(0,0,0,.86)', display: 'grid', placeItems: 'center', padding: 18, color: '#fff' }}
+          style={{ position: 'fixed', inset: 0, zIndex: 2147483000, background: 'rgba(0,0,0,.86)', display: 'grid', placeItems: 'center', padding: 18, color: '#fff' }}
           onClick={() => setOpen(false)}
         >
           <div style={{ width: 'min(420px,100%)', border: '1px solid #30343a', borderRadius: 18, background: '#090a0c', padding: 20 }} onClick={(event) => event.stopPropagation()}>
@@ -152,7 +156,7 @@ export default function GpuCenterLauncher() {
             <p style={{ color: '#8e949a', lineHeight: 1.5, fontSize: '.8rem' }}>La sesión de Nayla todavía no está lista. Cierra y vuelve a abrir el Centro GPU en unos segundos.</p>
             <button type="button" onClick={() => setOpen(false)} style={{ minHeight: 40, border: '1px solid #3a3f45', borderRadius: 11, background: '#111318', color: '#fff', padding: '0 14px', fontWeight: 800 }}>CERRAR</button>
           </div>
-        </div>
+        </div>, document.body
       )}
     </>,
     mount
