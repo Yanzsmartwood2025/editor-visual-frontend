@@ -48,11 +48,12 @@ timeout 100 apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=12 update -
 timeout 150 apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=12 -qq install -y --no-install-recommends \
   obs-studio xdotool x11-utils pulseaudio-utils ffmpeg python3-websockets
 # Desktop display in the Vast Linux container. Wait for X11 before starting Chrome.
-cat > /etc/supervisor/conf.d/ajn-private-obs.conf <<'INI'
+desktop_uid="$(id -u user)"
+cat > /etc/supervisor/conf.d/ajn-private-obs.conf <<INI
 [program:ajn-private-obs]
 command=/bin/bash -lc 'for n in {1..55}; do xdpyinfo >/dev/null 2>&1 && pactl info >/dev/null 2>&1 && exec /opt/ajn-record-concert/start-final-obs.sh; sleep 1; done; exit 1'
 user=user
-environment=HOME="/home/user",DISPLAY=":0",XDG_RUNTIME_DIR="/run/user/1000",PULSE_SERVER="unix:/run/user/1000/pulse/native"
+environment=HOME="/home/user",DISPLAY=":20",XDG_RUNTIME_DIR="/run/user/${desktop_uid}",PULSE_SERVER="unix:/run/user/${desktop_uid}/pulse/native"
 autostart=true
 autorestart=false
 stopasgroup=true
@@ -61,4 +62,9 @@ stdout_logfile=/dev/stdout
 stdout_logfile_maxbytes=0
 redirect_stderr=true
 INI
-if supervisorctl status >/dev/null 2>&1; then supervisorctl reread; supervisorctl update ajn-private-vpc ajn-private-obs; fi
+# "status" exits nonzero when unrelated programs are stopped. Check the socket
+# rather than treating a nonzero aggregate status as an offline supervisor.
+if [[ -S /var/run/supervisor.sock ]]; then
+  supervisorctl reread
+  supervisorctl update ajn-private-vpc ajn-private-obs
+fi
