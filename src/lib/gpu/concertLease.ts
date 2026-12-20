@@ -42,7 +42,7 @@ export async function quoteConcert(offerId?: number, ceiling?: number) {
     const location=String(offer.geolocation||'');
     return [{...quote,location,americas:/,\s*(?:US|CA|BR|CL|CO|MX|PE|AR|EC)\b/i.test(location)}];
   });
-  return candidates.sort((a,b)=>Number(b.americas)-Number(a.americas)||a.hourlyUsd-b.hourlyUsd)[0]??null;
+  return candidates.sort((a,b)=>a.hourlyUsd-b.hourlyUsd||Number(b.americas)-Number(a.americas))[0]??null;
 }
 
 async function setPending(row: Lease, instanceId?: number) {

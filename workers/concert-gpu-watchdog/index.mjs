@@ -4,7 +4,10 @@ export async function tick(secret, send=fetch) {
   const response=await send(WATCHDOG_URL,{method:'POST',redirect:'error',signal:AbortSignal.timeout(50_000),
     headers:{Authorization:'Bearer '+secret}});
   if(!response.ok) throw new Error('El control de GPU respondió HTTP '+response.status);
-  return response.json();
+  const result=await response.json();
+  if (!Number.isSafeInteger(result?.deleted) || result.deleted < 0 || result.pending !== 0)
+    throw new Error('El control de GPU no confirmó la limpieza.');
+  return result;
 }
 export default {
   async scheduled(_event,env) {

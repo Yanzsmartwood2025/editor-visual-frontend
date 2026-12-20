@@ -60,3 +60,14 @@ test('watchdog targets only the editor endpoint, no redirects; 503 propagates',a
   }),/503/);
   assert.deepEqual(await tick(secret,async()=>Response.json({deleted:1,pending:0})),{deleted:1,pending:0});
 });
+
+test('a success HTTP status is not sufficient if cleanup was not confirmed',async()=> {
+  for (const payload of [{},{deleted:0,pending:1},{deleted:-1,pending:0},{deleted:'0',pending:0}])
+    await assert.rejects(tick('s'.repeat(32),async()=>Response.json(payload)),/no confirmó/);
+});
+
+test('normal quotes never silently use the emergency budget',()=> {
+  assert.equal(validateConcertOffer({...offer,dph_total:.16}),null);
+  assert.equal(validateConcertOffer({...offer,dph_total:.20},.20)?.hourlyUsd,.20);
+  assert.equal(validateConcertOffer({...offer,dph_total:.21},.25),null);
+});

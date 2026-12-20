@@ -4,6 +4,7 @@ export const LAUNCH_GRACE_MS = 2 * 60_000;
 export const WATCHDOG_MAX_AGE_MS = 100_000;
 export const BUDGET_USD = 1;
 const MAX_HOURLY_USD = 0.20;
+const NORMAL_HOURLY_USD = 0.15;
 const MAX_USD_PER_TB = 10;
 
 export function watchdogIsFresh(heartbeat, now) {
@@ -11,7 +12,7 @@ export function watchdogIsFresh(heartbeat, now) {
   return Number.isFinite(age) && age >= 0 && age < WATCHDOG_MAX_AGE_MS;
 }
 
-export function validateConcertOffer(offer, ceiling = MAX_HOURLY_USD) {
+export function validateConcertOffer(offer, ceiling = NORMAL_HOURLY_USD) {
   // Vast's raw inet_*_cost is per GB, not per TB.
   const perTb = (shown, raw) => shown ?? (raw == null || raw === '' ? null : Number(raw) * 1000);
   const fields = [offer?.dph_total, perTb(offer?.internet_up_cost_per_tb,offer?.inet_up_cost),
