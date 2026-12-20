@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { firebaseHeaders } from '../lib/apiClient';
+import ConcertGpuPanel from './ConcertGpuPanel';
 import type { FirebaseSession } from '../lib/firebaseClient';
 
 type PcConfig = {
@@ -645,6 +646,7 @@ export default function NaylaPc({
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px clamp(14px, 4vw, 34px) 120px' }}>
         <div style={{ width: 'min(1040px, 100%)', margin: '0 auto' }}>
+          <ConcertGpuPanel auth={session} />
           {activeInstance && (
             <div style={{ border: '1px solid #3b3b3b', borderRadius: 18, padding: 16, background: 'linear-gradient(180deg,#151515,#090909)', marginBottom: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>

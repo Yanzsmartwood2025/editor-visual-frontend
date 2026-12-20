@@ -131,9 +131,11 @@ export const searchVastOffers = async (
   exactOfferId?: number,
   observe?: (rows: readonly VastOffer[]) => void,
   minDownloadScore?: number,
+  exactGpuNames?: string[],
 ): Promise<VastOffer[]> => {
   const body = {
     ...(exactOfferId !== undefined ? { id: { eq: exactOfferId }, limit: 1 } : {}),
+    ...(exactGpuNames?.length ? { gpu_name: { in: exactGpuNames }, limit: 100 } : {}),
     verified: { eq: true },
     external: { eq: false },
     rentable: { eq: true },
@@ -265,3 +267,26 @@ export const destroyVastInstance = async (instanceId: number): Promise<void> => 
     throw error;
   }
 };
+
+// The operator's pre-reviewed Vast template supplies the authenticated desktop.
+// No web-client supplied image, commands, published ports or environment.
+export async function createVastConcertDesktop(input: { offerId: number; templateHash: string; label: string; diskGb: number }) {
+  const payload = await vastRequest<{ success?: boolean; new_contract?: number }>(`/asks/${input.offerId}/`, {
+    method: 'PUT',
+    body: JSON.stringify({ client_id: 'me', template_hash_id: input.templateHash, disk: input.diskGb, label: input.label, cancel_unavail: true }),
+  });
+  const id = Number(payload.new_contract);
+  if (payload.success !== true || !Number.isSafeInteger(id) || id < 1) throw new Error('No se pudo confirmar el alquiler en Vast.');
+  return id;
+}
+
+export async function findVastConcertDesktopIds(label: string) {
+  if (!/^nayla-concert-[0-9a-f-]{36}$/.test(label)) throw new Error('Etiqueta inválida.');
+  const payload = await vastRequest<{ instances?: Record<string, unknown>[] }>('/instances/?owner=me', { method: 'GET' });
+  if (!Array.isArray(payload.instances)) throw new Error('No se pudo verificar el inventario Vast.');
+  return payload.instances.filter(i => i.label === label).map(i => {
+    const id = Number(i.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error('Identificador Vast inválido.');
+    return id;
+  });
+}

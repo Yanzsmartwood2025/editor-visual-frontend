@@ -1,0 +1,9 @@
+{
+  "name": "nayla-concert-gpu-watchdog",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}
