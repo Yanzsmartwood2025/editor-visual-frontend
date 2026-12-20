@@ -1,3 +1,4 @@
+import { privateGatewayReady, processChecks, readyDesktop } from './concertDesktopReadiness.mjs';
 import { getGpuSupabaseAdmin } from './jobStore';
 import {
   createVastConcertDesktop, destroyVastInstance, findVastConcertDesktopIds, getVastAccountSummary,
@@ -12,10 +13,10 @@ type Lease = { id:string; user_id:string; label:string; offer_id:number; instanc
   created_at:string; expires_at:string; deleted_at:string|null };
 
 function leases() { return getGpuSupabaseAdmin().from('concert_gpu_leases'); }
-export function exposeLease(row: Lease) {
+export async function exposeLease(row: Lease) {
   return { id:row.id, status:row.status, instanceId:row.instance_id, hourlyUsd:Number(row.hourly_usd),
     estimatedUsd:Number(row.estimated_usd), expiresAt:row.expires_at, deletedAt:row.deleted_at,
-    desktop: row.status === 'active' ? 'https://cloud.vast.ai/instances/' : null };
+    desktop: await readyDesktop(row,process.env) };
 }
 export async function getConcertLease(id: string, uid: string): Promise<Lease | null> {
   const q = await leases().select('*').eq('id', id).eq('user_id', uid).maybeSingle();
@@ -58,20 +59,33 @@ export async function reconcileConcertLease(row: Lease) {
   if(q.error) throw q.error;
   return q.data as Lease | null;
 }
+async function watchdogHeartbeat() {
+  const heartbeat = await getGpuSupabaseAdmin().from('concert_gpu_watchdog').select('checked_at').eq('id',1).maybeSingle();
+  if(heartbeat.error) throw heartbeat.error;
+  return heartbeat.data?.checked_at;
+}
+
+export async function concertDoctor() {
+  const checks=processChecks(process.env);
+  const heartbeat=checks.storageConfigured ? await watchdogHeartbeat().catch(()=>null) : null;
+  const watchdogReady=checks.watchdogSecretConfigured && watchdogIsFresh(heartbeat,Date.now());
+  const gatewayReady=checks.privateDesktopConfigured && await privateGatewayReady(process.env);
+  return {checks,watchdogReady,gatewayReady,ready:!checks.productionBlocked && checks.rentalEnabled &&
+    checks.templateConfigured && checks.vastConfigured && checks.storageConfigured &&
+    gatewayReady && watchdogReady};
+}
+
 export async function startConcertLease({id, uid, offerId, ceiling}: {id:string;uid:string;offerId:number;ceiling:number}) {
   // Replays do not rent. This also recovers an ambiguous client response.
   const existing = await getConcertLease(id, uid);
   if (existing) return existing;
   const templateHash = process.env.VAST_CONCERT_DESKTOP_TEMPLATE_HASH || '';
-  if(process.env.NAYLA_CONCERT_GPU_ENABLED !== 'true' || !process.env.NAYLA_CONCERT_WATCHDOG_SECRET ||
-    !/^[0-9a-f]{32}$/i.test(templateHash)) throw new Error('El escritorio de ensayo todavía no está habilitado.');
-  const heartbeat = await getGpuSupabaseAdmin().from('concert_gpu_watchdog').select('checked_at').eq('id',1).maybeSingle();
-  if(heartbeat.error || !watchdogIsFresh(heartbeat.data?.checked_at,Date.now())) throw new Error('No hay confirmación reciente del borrado automático.');
+  if (!(await concertDoctor()).ready) throw new Error('El escritorio privado de ensayo todavía no está habilitado.');
   const quote = await quoteConcert(offerId,ceiling);
   if(!quote) throw new Error('La oferta cambió o no cumple el límite y requisitos del ensayo.');
   const {balance} = await getVastAccountSummary();
   if(balance < BUDGET_USD + quote.estimatedUsd) throw new Error('Saldo insuficiente para la prueba y su reserva.');
-  if(!watchdogIsFresh(heartbeat.data?.checked_at,Date.now())) throw new Error('El control de borrado dejó de responder.');
+  if(!watchdogIsFresh(await watchdogHeartbeat(),Date.now())) throw new Error('El control de borrado dejó de responder.');
   // The partial index, not a read-before-write, is the paid session lock.
   const created = await leases().insert({id,user_id:uid,label:'nayla-concert-'+id,
     offer_id:offerId,status:'renting',hourly_usd:quote.hourlyUsd,estimated_usd:quote.estimatedUsd,
@@ -126,8 +140,9 @@ export async function runConcertWatchdog() {
     catch { pending++; }
   }
   // An unresolved cleanup suspends all future starts; retries keep running even if feature flag is off.
-  if(pending === 0) {
-    const beat=await getGpuSupabaseAdmin().from('concert_gpu_watchdog').upsert({id:1,checked_at:new Date().toISOString()});
+  {
+    // Persist a stale marker on a failed cleanup so a previous good tick does not permit rental.
+    const beat=await getGpuSupabaseAdmin().from('concert_gpu_watchdog').upsert({id:1,checked_at:pending === 0 ? new Date().toISOString() : new Date(0).toISOString()});
     if(beat.error) throw beat.error;
   }
   return {deleted,pending};
