@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useState} from 'react';
 import ConcertCapture from './ConcertCapture';
+import ConcertGpuHistory from './ConcertGpuHistory';
 import type {FirebaseSession} from '../lib/firebaseClient';
 
 type Quote={offerId:number;gpu:string;location:string;hourlyUsd:number;estimatedUsd:number};
@@ -102,6 +103,7 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
       </div>}
     </>}
     <ConcertCapture/>
+    {auth&&<ConcertGpuHistory auth={auth}/>}
     {notice&&<p role="alert" style={{color:'#ffb6b6'}}>{notice}</p>}
   </section>;
 }
