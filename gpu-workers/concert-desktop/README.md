@@ -16,3 +16,7 @@ Conserva la imagen oficial de **Vast Linux Desktop Container**, el portal autent
 4. Conservar únicamente el resultado acordado si procede; al terminar, la API destruye la instancia (no simplemente la detiene) y verifica que no quedan instancia ni discos de prueba.
 
 Fuente: [Vast Linux Desktop](https://github.com/vast-ai/base-image/tree/main/derivatives/linux-desktop), [Vast Base Image](https://github.com/vast-ai/base-image), [OBS codificación por hardware](https://obsproject.com/kb/hardware-encoding).
+
+## Perfil OBS del concierto
+
+Después del chequeo del bootstrap, ejecuta `bash open-obs-concert.sh` como usuario del escritorio. El perfil parte en **720 × 1280 / 30 fps**, AAC estéreo y grabación local MKV, sin configurar destino LIVE ni clave. Conserva cambios del operador al reabrir. La plantilla revisada debe empaquetar el launcher junto al bootstrap antes de la primera prueba de Vast. Comprueba qué fuente de ventana y audio presenta la sesión real, y habilita NVENC solo si lo detecta y supera una grabación. Si se usa LIVE Studio en Windows, el OBS de Linux queda como herramienta de prueba, no como segundo codificador del directo.

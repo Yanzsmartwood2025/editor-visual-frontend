@@ -27,3 +27,10 @@ Todas las peticiones de operador usan `Authorization: Bearer <Firebase ID token>
 Máximo de cotización de US$0,20/h o el límite más bajo confirmado, una hora de colchón y 25 GB de entrada + 25 GB de salida como **estimación**, no límite contractual del proveedor. Por eso la cifra de US$1 no se presenta como garantía de facturación. Confirma condiciones de saldo, recarga automática, tarifa y controles de salida antes del primer alquiler. No inicies una transmisión para comprobarlo.
 
 Pruebas locales: `node --test tests/concert-gpu.test.mjs`; `bash -n gpu-workers/concert-desktop/bootstrap.sh`; `unshare -Ur -- bash gpu-workers/concert-desktop/test-bootstrap.sh`. Luego comprueba WebGL acelerado, OBS, pistas y voces, 720 × 1280 a 30 FPS y una grabación privada. Sin esa prueba en el Tecno no se garantiza fluidez.
+
+
+## Captura desde el Windows de Juan
+
+Al encender se solicita la plantilla autenticada de Vast (navegador preinstalado; no es necesario instalar TikTok en Linux). Desde Windows abre el escritorio remoto en Chrome/Edge, activa su sonido y abre el ensayo dentro de Vast. En el editor desde ese mismo Windows, **Grabar prueba privada** abre el selector de pestaña; elige solo la del escritorio remoto y habilita su audio. **Terminar y descargar** solicita guardar el WebM local antes de tocar **Apagar y destruir**. La grabación de prueba termina sola tras cinco minutos o si se deja de compartir. Si el navegador bloquea la descarga inicial, el enlace de respaldo dura hasta cerrar el panel. Comprueba que el archivo local reproduce imagen y sonido antes de apagar. Ningún video sube a Internet desde ese panel. No cierres el editor mientras grabas.
+
+No es un transmisor de TikTok: cuando el operador tenga permiso en LIVE Studio, captura la ventana remota desde LIVE Studio; para una emisión real no ejecutes dos grabadores a la vez. Comprueba 720×1280/30 en la captura real; las opciones del navegador son preferencias y no garantizan el tamaño de la pestaña compartida. Cierra cualquier transmisión desde TikTok por separado. Si la GPU vence, las copias ya guardadas en Windows no se eliminan.

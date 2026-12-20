@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useState} from 'react';
+import ConcertCapture from './ConcertCapture';
 import type {FirebaseSession} from '../lib/firebaseClient';
 
 type Quote={offerId:number;gpu:string;location:string;hourlyUsd:number;estimatedUsd:number};
@@ -62,7 +63,7 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
       if(q.session)setLease(q.session);
     }catch(e){await update().catch(()=>undefined);throw e;}
   });}
-  function end(){return act(async()=>{if(!lease)return;
+  function end(){return act(async()=>{if(!lease||!window.confirm('¿Apagar y destruir la PC GPU? Confirma que ya guardaste cualquier grabación. Esto no termina el LIVE de TikTok.'))return;
     const q=await request('?id='+encodeURIComponent(lease.id),{method:'DELETE'});
     if(q.session)setLease(q.session);});}
 
@@ -70,7 +71,7 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
   return <section aria-label="PC para el concierto" data-testid="concert-gpu-pc"
       style={{border:'1px solid #444',borderRadius:18,background:'#111',padding:16,marginBottom:14,color:'#fff',lineHeight:1.45}}>
     <h2 style={{fontSize:'1.05rem',margin:'0 0 5px'}}>PC para el concierto</h2>
-    <p style={{color:'#aaa',fontSize:'.78rem',margin:'0 0 12px'}}>Chrome y OBS en la nube. Solo se alquila al encender. Se destruye al apagar o al vencer los 45 minutos.</p>
+    <p style={{color:'#aaa',fontSize:'.78rem',margin:'0 0 12px'}}>La nube renderiza el concierto. Tu Windows captura el video y el audio. La GPU solo se alquila al encender; vence a los 45 minutos.</p>
     {!auth?<p style={{color:'#ccc'}}>Inicia sesión en el editor para cotizar.</p>:<>
       {(!lease||lease.status==='deleted')&&<>
         {quote&&<p id="concert-gpu-quote" style={{fontSize:'.85rem'}}>
@@ -100,6 +101,7 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
         {lease.deletedAt&&<p>Eliminación confirmada por Vast.</p>}
       </div>}
     </>}
+    <ConcertCapture/>
     {notice&&<p role="alert" style={{color:'#ffb6b6'}}>{notice}</p>}
   </section>;
 }
