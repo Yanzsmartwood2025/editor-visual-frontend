@@ -2,7 +2,7 @@
 # Isolated OBS proof. Never starts recording or broadcasting on its own.
 set -Eeuo pipefail
 umask 077
-deps=(obs google-chrome-stable xdotool xprop pactl python3 openssl ffmpeg)
+deps=(obs google-chrome-stable xdotool xprop pactl python3 openssl ffmpeg vglrun glxinfo)
 for bin in "${deps[@]}"; do command -v "$bin" >/dev/null || { echo "Falta $bin" >&2; exit 2; }; done
 if [[ ${1:-} == --check ]]; then exit 0; fi
 if ((EUID==0)) || [[ -z ${DISPLAY:-} || $# != 0 ]]; then
@@ -33,7 +33,11 @@ sink="$(pactl load-module module-null-sink sink_name=ajn_concert format=s16le ra
 [[ $sink =~ ^[0-9]+$ ]] || exit 1
 pactl list short sources | awk '{print $2}' | grep -Fxq ajn_concert.monitor
 if [[ -n $output && $output != ajn_concert ]]; then mirror="$(pactl load-module module-loopback source=ajn_concert.monitor sink="$output" latency_msec=75)" || true; fi
-PULSE_SINK=ajn_concert google-chrome-stable --user-data-dir="$runtime/chrome" \
+export VGL_DISPLAY=${VGL_DISPLAY:-egl}
+renderer="$(timeout 7 vglrun glxinfo -B 2>/dev/null | awk '/OpenGL renderer string:/ { print; exit }' || true)"
+[[ "$renderer" == *NVIDIA* && "$renderer" != *llvmpipe* && "$renderer" != *SwiftShader* ]] || { echo 'La aceleración NVIDIA no está lista.' >&2; exit 4; }
+echo "$renderer"
+PULSE_SINK=ajn_concert vglrun google-chrome-stable --user-data-dir="$runtime/chrome" \
   --no-first-run --no-default-browser-check --app=https://aria-llm.vercel.app/studio/ensayo-80s \
   --window-position=0,0 --window-size=720,1280 &
 chrome=$!
