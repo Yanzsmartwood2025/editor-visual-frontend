@@ -2,7 +2,7 @@ import { privateGatewayReady, processChecks, readyDesktop } from './concertDeskt
 import { getGpuSupabaseAdmin } from './jobStore';
 import {
   createVastConcertDesktop, destroyVastInstance, findVastConcertDesktopIds, getVastAccountSummary,
-  getVastInstance, searchVastOffers,
+  getVastInstance, searchVastOffers, verifyVastConcertTemplate, NoConcertRentalStarted,
 } from './vastApi';
 import {
   BUDGET_USD, DISK_GB, LAUNCH_GRACE_MS, TTL_MS, removeConcertRental, validateConcertOffer, watchdogIsFresh,
@@ -70,9 +70,11 @@ export async function concertDoctor() {
   const heartbeat=checks.storageConfigured ? await watchdogHeartbeat().catch(()=>null) : null;
   const watchdogReady=checks.watchdogSecretConfigured && watchdogIsFresh(heartbeat,Date.now());
   const gatewayReady=checks.privateDesktopConfigured && await privateGatewayReady(process.env);
-  return {checks,watchdogReady,gatewayReady,ready:!checks.productionBlocked && checks.rentalEnabled &&
+  const templateStatus=checks.rentalEnabled && !checks.productionBlocked && checks.templateConfigured && checks.vastConfigured
+    ? await verifyVastConcertTemplate(process.env.VAST_CONCERT_DESKTOP_TEMPLATE_HASH ?? '') : 'unverified';
+  return {checks,watchdogReady,gatewayReady,templateStatus,ready:!checks.productionBlocked && checks.rentalEnabled &&
     checks.templateConfigured && checks.vastConfigured && checks.storageConfigured &&
-    gatewayReady && watchdogReady};
+    templateStatus==='ready' && gatewayReady && watchdogReady};
 }
 
 export async function startConcertLease({id, uid, offerId, ceiling}: {id:string;uid:string;offerId:number;ceiling:number}) {
@@ -104,7 +106,15 @@ export async function startConcertLease({id, uid, offerId, ceiling}: {id:string;
       .eq('status','renting').gt('expires_at',new Date().toISOString()).select('*').maybeSingle();
     if(pending.error || !pending.data) throw new Error('No se pudo asociar la instancia.');
     return pending.data as Lease;
-  } catch {
+  } catch (error) {
+    if(error instanceof NoConcertRentalStarted) {
+      // This error is thrown before calling PUT /asks. Unlike an ambiguous
+      // provider failure we know there is no rental or instance to reconcile.
+      const closed=await leases().update({status:'deleted',deleted_at:new Date().toISOString()})
+        .eq('id',row.id).eq('status','renting').is('instance_id',null);
+      if(closed.error)throw closed.error;
+      throw error;
+    }
     // Even a failed ledger write leaves a durable exact-label record for the watchdog.
     // Do not start another provider request and do not mark an ambiguous create as deleted.
     const pending=await setPending(row,instanceId).catch(()=>null);

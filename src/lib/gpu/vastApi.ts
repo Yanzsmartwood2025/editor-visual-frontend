@@ -1,4 +1,5 @@
 import type { GpuProfile } from './profiles';
+import { checkConcertTemplate, templateLookupPath, type TemplatePreflight } from './concertTemplatePreflight.mjs';
 
 const VAST_BASE_URL =
   process.env.VAST_API_BASE_URL?.trim().replace(/\/$/, '') ||
@@ -268,9 +269,23 @@ export const destroyVastInstance = async (instanceId: number): Promise<void> => 
   }
 };
 
+// Read the exact template from the provider. Never return its secret environment
+// or the raw provider error to the browser.
+export async function verifyVastConcertTemplate(hash: string):Promise<TemplatePreflight> {
+  const path=templateLookupPath(hash);
+  if(!path)return 'unverified';
+  try {
+    return checkConcertTemplate(await vastRequest<unknown>(path,{method:'GET'},4000),hash);
+  } catch { return 'unverified'; }
+}
+
+export class NoConcertRentalStarted extends Error {}
+
 // The operator's pre-reviewed Vast template supplies the authenticated desktop.
 // No web-client supplied image, commands, published ports or environment.
 export async function createVastConcertDesktop(input: { offerId: number; templateHash: string; label: string; diskGb: number }) {
+  if(await verifyVastConcertTemplate(input.templateHash)!=='ready')
+    throw new NoConcertRentalStarted('Vast no confirmó la plantilla privada con el arranque nativo.');
   const payload = await vastRequest<{ success?: boolean; new_contract?: number }>(`/asks/${input.offerId}/`, {
     method: 'PUT',
     body: JSON.stringify({ client_id: 'me', template_hash_id: input.templateHash, disk: input.diskGb, label: input.label, cancel_unavail: true }),

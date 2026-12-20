@@ -47,3 +47,10 @@ No es un transmisor de TikTok: cuando el operador tenga permiso en LIVE Studio, 
 - Keep `NAYLA_CONCERT_PRIVATE_DESKTOP_ENABLED` unset/off until there is a managed HTTPS hostname and an owner-only access policy. Configure `NAYLA_CONCERT_PRIVATE_DESKTOP_ORIGIN` as the exact HTTPS origin, with `NAYLA_CONCERT_DESKTOP_ACCESS_CLIENT_ID` and `NAYLA_CONCERT_DESKTOP_ACCESS_CLIENT_SECRET` server-side only. Never use a public anonymous or temporary origin; existing pilot scripts are not the managed gateway.
 - Before allowing rental, the future gateway must return uncached 204 on protected `HEAD /desktop/healthz` with `X-AJN-Desktop-Gateway: ready`. It must then route `/desktop/{leaseUuid}/` to the matching private desktop (including its WebSocket path). Only after the target is running and authenticated should it return uncached 204 on `HEAD /desktop/{leaseUuid}/healthz`, with `X-AJN-Lease-Id` and `X-AJN-Instance-Id` matching that target. Gateway and API must keep service credentials out of browser requests; browser access uses the owner's separate login. The API will not follow redirects or link a stale/mismatched lease.
 - Wiring here does not install that gateway, configure DNS/Access, or prove live OBS/graphics/watchdog execution. Verify with a protected, healthy gateway plus a real scheduled cleanup event before enabling preview rental.
+
+
+### Validación antes de cobrar
+
+El editor consulta en Vast la versión exacta de la plantilla antes de cotizar como habilitada y vuelve a comprobarla antes de solicitar el alquiler. El modo tiene que ser ENTRYPOINT nativo, con imagen fijada, configuración privada, sin mapeos de puertos y sin comandos que sustituyan el arranque. Si Vast no puede demostrarlo, no se llama a la operación de pago. Una respuesta perdida *después* de llamar a Vast conserva la reconciliación existente; no dispara un segundo alquiler.
+
+La instancia asignada no equivale a un escritorio verificado. El panel oculta su enlace cuando falla el chequeo y lo vuelve a mostrar al recuperar una confirmación de la misma sesión. Producción sigue sin poder alquilar.

@@ -33,7 +33,9 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse) {
       const parsed=offerSchema.optional().safeParse(req.query.offerId);
       if(!parsed.success) return res.status(400).json({error:'Oferta inválida.'});
       const quote=await quoteConcert(parsed.data);
-      return quote ? res.json({quote, rentalEnabled:(await concertDoctor()).ready}) : res.status(409).json({error:'Oferta fuera de límite o no disponible.'});
+      if(!quote)return res.status(409).json({error:'Oferta fuera de límite o no disponible.'});
+      const doctor=await concertDoctor();
+      return res.json({quote,rentalEnabled:doctor.ready,templateStatus:doctor.templateStatus});
     }
     if(req.method==='GET'||req.method==='DELETE') {
       const id=idSchema.safeParse(req.query.id);
