@@ -137,14 +137,14 @@ wait "$obspid" || true
 recording=$(find "$work/out" -name '*.mkv' -type f -print -quit)
 [[ -n $recording ]] || { echo 'NAYLA_SAMPLE=no-file'; exit 4; }
 ffprobe -v error -show_entries stream=codec_type,width,height,channels -of compact "$recording"
-ffmpeg -v error -y -i "$recording" -ss 0.8 -t 60 -vn -ac 2 -c:a libopus -b:a 36k "$work/sample.ogg"
+ffmpeg -v error -y -i "$recording" -ss 0.8 -t 60 -vn -ac 2 -c:a libopus -b:a 32k -vbr off "$work/sample.ogg"
 python3 - "$work/sample.ogg" <<'EXPORT'
 import base64, hashlib, pathlib, sys
 data=pathlib.Path(sys.argv[1]).read_bytes()
 if not (20000<=len(data)<=520000): raise SystemExit("Invalid preview size")
 txt=base64.b64encode(data).decode("ascii")
 print("NAYLA_AUDIO_HASH "+hashlib.sha256(data).hexdigest(),flush=True)
-for i in range(0,len(txt),900):
-    print(f"NAYLA_AUDIO {i//900:04d} {txt[i:i+900]}",flush=True)
+for i in range(0,len(txt),440):
+    print(f"NAYLA_AUDIO {i//440:04d} {txt[i:i+440]}",flush=True)
 print("NAYLA_AUDIO_END",flush=True)
 EXPORT
