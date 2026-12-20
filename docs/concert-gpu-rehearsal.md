@@ -11,7 +11,7 @@ La API nueva no cambia los trabajos del editor ni el concierto. No transmite ni 
 
 ## Pantalla privada
 
-La ruta `/ensayo-gpu` usa la cuenta del editor; busca una oferta en las tres tarjetas aprobadas y prefiere América. No inicia el alquiler al cotizar. La confirmación muestra el precio y la sesión puede recuperarse al reabrir la pantalla.
+Entra a **Editor → PC → PC para el concierto**. El panel cotiza al abrir y prioriza América. Solo **Encender PC GPU**, con precio visible, solicita el alquiler. **Apagar y destruir** no cambia tu PC habitual. Cerrar el panel no detiene una sesión; al reabrirlo se recupera su estado. `/ensayo-gpu` muestra el mismo panel como acceso alternativo.
 
 ## API
 
