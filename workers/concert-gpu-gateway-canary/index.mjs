@@ -1,9 +1,11 @@
+import {socketCheck} from './socket-check.mjs';
 // The canary never forwards traffic or returns private origin data to the browser.
 const probeUrl = 'http://desktop-canary.invalid/healthz';
 const response = status => new Response(null,{status,headers:{'Cache-Control':'no-store'}});
 export default {
   async fetch(request,env,ctx) {
     const url = new URL(request.url);
+    if (url.pathname === '/socket-check' || url.pathname.startsWith('/socket-check/')) return socketCheck(request,env,ctx);
     if (url.pathname !== '/probe' || url.search) return response(404);
     if (request.method !== 'HEAD') return response(405);
     const allowedEmail = env.DESKTOP_CANARY_OPERATOR?.trim().toLowerCase();
