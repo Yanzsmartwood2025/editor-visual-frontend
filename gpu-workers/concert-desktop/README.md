@@ -20,3 +20,7 @@ Fuente: [Vast Linux Desktop](https://github.com/vast-ai/base-image/tree/main/der
 ## Perfil OBS del concierto
 
 Después del chequeo del bootstrap, ejecuta `bash open-obs-concert.sh` como usuario del escritorio. El perfil parte en **720 × 1280 / 30 fps**, AAC estéreo y grabación local MKV, sin configurar destino LIVE ni clave. Conserva cambios del operador al reabrir. La plantilla revisada debe empaquetar el launcher junto al bootstrap antes de la primera prueba de Vast. Comprueba qué fuente de ventana y audio presenta la sesión real, y habilita NVENC solo si lo detecta y supera una grabación. Si se usa LIVE Studio en Windows, el OBS de Linux queda como herramienta de prueba, no como segundo codificador del directo.
+
+### Abrir ensayo en 9:16
+
+El acceso `bash open-stage-portrait.sh` solicita una ventana Chrome de **720 × 1280** sin barra de direcciones, solo para el ensayo normal. No modifica el escritorio general ni lanza un directo. Ejecútalo desde la sesión gráfica sin privilegios. Si el escritorio remoto no tiene 1280 píxeles de alto o el gestor recorta la ventana, usa una resolución que le deje espacio; no estires la señal en OBS para corregirla. Verifica con el borde completo de la carta de prueba y comprueba pantalla y audio desde Windows. El perfil de salida de OBS queda en 9:16 independientemente del tamaño del escritorio.
