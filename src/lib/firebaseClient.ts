@@ -82,6 +82,15 @@ export const signInWithGoogle = async (): Promise<FirebaseSession | null> => {
   }
 };
 
+// Rehearsal must establish session storage on the editor origin directly.
+export const signInToConcertWithGoogle = async (): Promise<FirebaseSession> => {
+  const { auth, sdk } = await firebase();
+  const provider = new sdk.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const { user } = await sdk.signInWithPopup(auth, provider);
+  return { user: { id: user.uid, email: user.email, photoURL: user.photoURL }, accessToken: await user.getIdToken() };
+};
+
 export const checkGoogleRedirectResult = async (): Promise<FirebaseSession | null> => {
   const { auth, sdk } = await firebase();
   try {
@@ -109,3 +118,4 @@ export const signInWithCustomTokenValue = async (token: string): Promise<Firebas
   const credential = await sdk.signInWithCustomToken(auth, token);
   return { user: { id: credential.user.uid, email: credential.user.email, photoURL: credential.user.photoURL }, accessToken: await credential.user.getIdToken() };
 };
+

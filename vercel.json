@@ -5,7 +5,8 @@
     "deploymentEnabled": {
       "**": false,
       "codex/3d-character-creator-meshy-flow": true,
-      "main": true
+      "main": true,
+      "codex/ensayo-gpu-acceso-privado": true
     }
   },
   "functions": {
