@@ -11,6 +11,10 @@ if ((EUID==0)) || [[ -z ${DISPLAY:-} || $# != 0 ]]; then
 fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 runtime="$(mktemp -d -t nayla-obs-private.XXXXXXXX)"
+# Keep the dedicated browser profile and finished output on this rental only.
+# A service restart must not erase the operator's session or a finished clip.
+session_dir="$HOME/.local/state/ajn-record-concert"
+install -d -m 0700 "$session_dir" "$session_dir/chrome" "$session_dir/out"
 chrome='' obs_pid='' recorder='' sink='' mirror=''
 cleanup(){
   for pid in "$recorder" "$obs_pid" "$chrome"; do
@@ -37,7 +41,7 @@ export VGL_DISPLAY=${VGL_DISPLAY:-egl}
 renderer="$(timeout 7 vglrun glxinfo -B 2>/dev/null | awk '/OpenGL renderer string:/ { print; exit }' || true)"
 [[ "$renderer" == *NVIDIA* && "$renderer" != *llvmpipe* && "$renderer" != *SwiftShader* ]] || { echo 'La aceleración NVIDIA no está lista.' >&2; exit 4; }
 echo "$renderer"
-PULSE_SINK=ajn_concert vglrun google-chrome-stable --user-data-dir="$runtime/chrome" \
+PULSE_SINK=ajn_concert vglrun google-chrome-stable --user-data-dir="$session_dir/chrome" \
   --no-first-run --no-default-browser-check --app=https://aria-llm.vercel.app/studio/ensayo-80s \
   --window-position=0,0 --window-size=720,1280 &
 chrome=$!
@@ -57,7 +61,6 @@ export XDG_CONFIG_HOME="$runtime/config"
 export XDG_CACHE_HOME="$runtime/cache"
 profile="$XDG_CONFIG_HOME/obs-studio/basic/profiles/AJN-Concierto"
 mkdir -p "$profile"
-mkdir -p "$runtime/out"
 cat > "$profile/basic.ini" <<INI
 [General]
 Name=AJN Concierto Vertical
@@ -78,14 +81,14 @@ ChannelSetup=Stereo
 Mode=Simple
 
 [SimpleOutput]
-FilePath=$runtime/out
+FilePath=$session_dir/out
 RecFormat2=mkv
 RecQuality=Stream
 StreamEncoder=x264
 INI
 collection="$(python3 "$here/prepare-obs-scene.py" --window-id "$window" --window-title "$title" --window-class "$klass" \
   --monitor ajn_concert.monitor --directory "$XDG_CONFIG_HOME/obs-studio/basic/scenes")"
-export AJN_RECORD_DIR="$runtime/out"
+export AJN_RECORD_DIR="$session_dir/out"
 export AJN_OBS_LOCAL_PASSWORD="$(openssl rand -hex 24)"
 mkdir -p "$XDG_CONFIG_HOME/obs-studio/plugin_config/obs-websocket"
 python3 - <<'PLUGIN'

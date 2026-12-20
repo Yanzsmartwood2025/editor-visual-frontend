@@ -6,9 +6,10 @@ from websockets import connect
 
 root=Path(os.environ["AJN_RECORD_DIR"]).resolve()
 secret=os.environ.pop("AJN_OBS_LOCAL_PASSWORD")
-state={"state":"idle"}
 lock=threading.Lock()
 file=root/"concierto-1-minuto.mp4"
+state=({"state":"complete", "message":"Grabación completa."} if file.is_file()
+       else {"state":"idle"})
 
 async def capture():
     # OBS authentication protocol v5. The random credential remains on this host.

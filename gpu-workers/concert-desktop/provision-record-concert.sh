@@ -33,16 +33,29 @@ install -m 0600 "$tmp/token" "$dest/token"
 printf 'ingress:\n  - service: http_status:404\n' > "$dest/tunnel.yml"
 cat > /etc/supervisor/conf.d/ajn-private-vpc.conf <<'INI'
 [program:ajn-private-vpc]
-command=/opt/ajn-record-concert/cloudflared tunnel --config /opt/ajn-record-concert/tunnel.yml --no-autoupdate --loglevel warn run --token-file /opt/ajn-record-concert/token
+; QUIC timed out on the Vast pilot. Use the supported TCP transport directly.
+command=/opt/ajn-record-concert/cloudflared tunnel --config /opt/ajn-record-concert/tunnel.yml --protocol http2 --metrics 127.0.0.1:20241 --no-autoupdate --loglevel info run --token-file /opt/ajn-record-concert/token
+startsecs=5
+startretries=6
 user=root
 autostart=true
-autorestart=false
+autorestart=true
 stopasgroup=true
 killasgroup=true
 stdout_logfile=/dev/stdout
 stdout_logfile_maxbytes=0
 redirect_stderr=true
 INI
+# Register the tunnel independently of OBS: an apt or browser failure must not
+# block the recovery channel. If this hook ran before Supervisor started, it
+# will discover these files during its regular boot.
+load_concert_service() {
+  if [[ -S /var/run/supervisor.sock ]]; then
+    supervisorctl reread
+    supervisorctl update "$1"
+  fi
+}
+load_concert_service ajn-private-vpc
 export DEBIAN_FRONTEND=noninteractive
 timeout 100 apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=12 update -qq
 timeout 150 apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=12 -qq install -y --no-install-recommends \
@@ -51,20 +64,17 @@ timeout 150 apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=12 -qq inst
 desktop_uid="$(id -u user)"
 cat > /etc/supervisor/conf.d/ajn-private-obs.conf <<INI
 [program:ajn-private-obs]
-command=/bin/bash -lc 'for n in {1..55}; do xdpyinfo >/dev/null 2>&1 && pactl info >/dev/null 2>&1 && exec /opt/ajn-record-concert/start-final-obs.sh; sleep 1; done; exit 1'
+command=/bin/bash -c 'for n in {1..55}; do xdpyinfo >/dev/null 2>&1 && pactl info >/dev/null 2>&1 && exec /opt/ajn-record-concert/start-final-obs.sh; sleep 1; done; exit 1'
+startsecs=8
+startretries=4
 user=user
 environment=HOME="/home/user",DISPLAY=":20",XDG_RUNTIME_DIR="/run/user/${desktop_uid}",PULSE_SERVER="unix:/run/user/${desktop_uid}/pulse/native"
 autostart=true
-autorestart=false
+autorestart=true
 stopasgroup=true
 killasgroup=true
 stdout_logfile=/dev/stdout
 stdout_logfile_maxbytes=0
 redirect_stderr=true
 INI
-# "status" exits nonzero when unrelated programs are stopped. Check the socket
-# rather than treating a nonzero aggregate status as an offline supervisor.
-if [[ -S /var/run/supervisor.sock ]]; then
-  supervisorctl reread
-  supervisorctl update ajn-private-vpc ajn-private-obs
-fi
+load_concert_service ajn-private-obs
