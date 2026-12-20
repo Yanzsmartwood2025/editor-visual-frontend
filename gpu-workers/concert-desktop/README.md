@@ -1,0 +1,18 @@
+# Escritorio temporal para el ensayo del concierto
+
+Conserva la imagen oficial de **Vast Linux Desktop Container**, el portal autenticado y su configuración original de audio y escritorio. Verifica la etiqueta/digest contra la plantilla publicada antes de habilitar un arranque real. La imagen oficial amd64 incluye Chrome y Firefox; `bootstrap.sh` instala OBS Studio si falta. Usa APT de Ubuntu (no PPAs ni descargas de binarios de OBS). No inicia transmisión, no abre puertos, no guarda claves, no toca el editor ni el concierto, no monta volúmenes persistentes.
+
+## Integración / límites
+
+- Ejecutar el script como root en el provisionamiento y abrir navegador y OBS como el usuario del escritorio, nunca como root. No usar `--no-sandbox`, ni abrir VNC, OBS WebSocket o depuración remota a Internet.
+- Mantener `ENABLE_AUTH=true` y la configuración autenticada del portal. No sobreescribir `AUTH_EXCLUDE` para exponer el escritorio. No enviar claves Vast/TikTok/R2 al contenedor. La API de control debe registrar la instancia y verificar su eliminación incluso si falla la instalación. El script solo controla el entorno local y sus tiempos de instalación, no el contrato Vast.
+- La máquina y el almacenamiento son temporales; no guardar tokens de cuenta o activos originales en el entorno. Si hace falta sonido de la aplicación con sesión, usar solo sesión autorizada; no pegar credenciales en el script.
+
+## Prueba de aceptación (no transmitir)
+
+1. Entrar al portal autorizado desde el Tecno, abrir Chrome e inspeccionar `chrome://gpu`: comprobar que WebGL usa NVIDIA y no SwiftShader/llvmpipe. El listado `nvidia-smi` no demuestra que Chrome renderice con la GPU. Si la aceleración no funciona, no ocultar el fallo cambiando el navegador a modo inseguro.
+2. Abrir únicamente el ensayo normal: https://aria-llm.vercel.app/studio/ensayo-80s. Ver animación, botones, música y dos voces (el material privado necesita sesión autorizada); el modo normal del concierto no cambia. OBS: Ajustes → Vídeo → lienzo y salida **720 × 1280**, **30 FPS**. Usar captura de ventana/pantalla y audio del escritorio, no la fuente «Navegador» como sustituto del Chrome acelerado. Configurar el encoder H.264 NVENC solo si aparece y pasa una grabación.
+3. Grabar 5 min en local, preferentemente MKV. Mantener «Iniciar transmisión» intacto. Probar controles desde Android, cambios de luces, voz/música, cuadros perdidos en OBS y sincronización. Calificar el resultado solo por lo comprobado. Si no hay NVIDIA en Chrome, no aparece un encoder utilizable, falta audio, o la latencia molesta, registrar qué faltó y cerrar la máquina sin abrir un vivo.
+4. Conservar únicamente el resultado acordado si procede; al terminar, la API destruye la instancia (no simplemente la detiene) y verifica que no quedan instancia ni discos de prueba.
+
+Fuente: [Vast Linux Desktop](https://github.com/vast-ai/base-image/tree/main/derivatives/linux-desktop), [Vast Base Image](https://github.com/vast-ai/base-image), [OBS codificación por hardware](https://obsproject.com/kb/hardware-encoding).
