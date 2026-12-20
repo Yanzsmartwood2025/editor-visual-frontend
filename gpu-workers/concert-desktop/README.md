@@ -24,3 +24,9 @@ Después del chequeo del bootstrap, ejecuta `bash open-obs-concert.sh` como usua
 ### Abrir ensayo en 9:16
 
 El acceso `bash open-stage-portrait.sh` solicita una ventana Chrome de **720 × 1280** sin barra de direcciones, solo para el ensayo normal. No modifica el escritorio general ni lanza un directo. Ejecútalo desde la sesión gráfica sin privilegios. Si el escritorio remoto no tiene 1280 píxeles de alto o el gestor recorta la ventana, usa una resolución que le deje espacio; no estires la señal en OBS para corregirla. Verifica con el borde completo de la carta de prueba y comprueba pantalla y audio desde Windows. El perfil de salida de OBS queda en 9:16 independientemente del tamaño del escritorio.
+
+## Plantilla: OBS y nuestra página, sin horarios
+
+La plantilla privada utiliza la imagen oficial Linux Desktop y su cuenta gráfica `user`. Añade `PROVISIONING_SCRIPT` con la URL de `provision-obs-page.sh` fijada a un commit del repo (nunca a una rama móvil). Ese instalador descarga los dos lanzadores del mismo commit, verifica su sintaxis, instala OBS desde Ubuntu si aún no está, y registra una sesión separada en el Supervisor de Vast. Abre OBS con el perfil vertical y Chrome con el ensayo de AJN-LIQ-128. Si el operador necesita la sala normal, puede abrirla manualmente o seleccionar `AJN_STAGE_MODE=concert` en la plantilla al siguiente arranque. No programar horas, no solicitar otra máquina, no iniciar TikTok, ni exponer VNC o el control remoto de OBS. El acceso HTTPS al escritorio es una comprobación diferente.
+
+En el primer encendido comprueba que ambos programas se abren, que OBS recibe la ventana correcta y que su medidor recibe audio. Una vez verificado, prueba un clip privado; el perfil no configura destino ni exporta nada por sí solo. El navegador puede ajustar la ventana si la pantalla virtual no tiene alto suficiente; valida el encuadre 9:16 antes de publicar contenido.
