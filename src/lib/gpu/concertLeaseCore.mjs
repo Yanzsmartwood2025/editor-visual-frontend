@@ -12,13 +12,19 @@ export function watchdogIsFresh(heartbeat, now) {
 }
 
 export function validateConcertOffer(offer, ceiling = MAX_HOURLY_USD) {
-  const fields = [offer?.dph_total, offer?.inet_up_cost, offer?.inet_down_cost];
+  // Vast's raw inet_*_cost is per GB, not per TB.
+  const perTb = (shown, raw) => shown ?? (raw == null || raw === '' ? null : Number(raw) * 1000);
+  const fields = [offer?.dph_total, perTb(offer?.internet_up_cost_per_tb,offer?.inet_up_cost),
+    perTb(offer?.internet_down_cost_per_tb,offer?.inet_down_cost)];
   if (fields.some(x => x == null || x === '' || !Number.isFinite(Number(x)))) return null;
   const [hourlyUsd, upload, download] = fields.map(Number);
   if (hourlyUsd <= 0 || hourlyUsd > Math.min(MAX_HOURLY_USD, ceiling) ||
     upload < 0 || download < 0 || Math.max(upload, download) > MAX_USD_PER_TB ||
     !/^(?:NVIDIA )?(?:RTX 2070|RTX 3060 Ti|(?:Tesla )?T4)$/i.test(String(offer.gpu_name || '')) ||
-    offer.rentable !== true || offer.rented !== false || offer.verified !== true ||
+    offer.rentable !== true || offer.rented !== false ||
+    !(offer.verified === true || offer.verification === 'verified') || offer.is_bid === true ||
+    offer.cpu_arch !== 'amd64' || offer.gpu_display_active !== false ||
+    !(Number(offer.cuda_max_good) >= 12.9) || !(Number(offer.direct_port_count) >= 11) ||
     Number(offer.num_gpus) !== 1 || !(Number(offer.disk_space) >= DISK_GB) ||
     !(Number(offer.cpu_ram) >= 8000) || !(Number(offer.gpu_ram) >= 7500) ||
     !(Number(offer.reliability) >= .97)) return null;

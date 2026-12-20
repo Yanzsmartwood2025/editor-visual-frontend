@@ -2,18 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {removeConcertRental, validateConcertOffer, watchdogIsFresh} from '../src/lib/gpu/concertLeaseCore.mjs';
 import {tick,WATCHDOG_URL} from '../workers/concert-gpu-watchdog/index.mjs';
-const offer={id:31,gpu_name:'RTX 2070',dph_total:.076,inet_up_cost:2,inet_down_cost:1,
+const offer={id:31,gpu_name:'RTX 2070',dph_total:.076,inet_up_cost:.002,inet_down_cost:.001,
+  cpu_arch:'amd64',cuda_max_good:13.2,direct_port_count:14,gpu_display_active:false,
   verified:true,rentable:true,rented:false,num_gpus:1,disk_space:32,cpu_ram:13000,gpu_ram:8192,reliability:.996};
 const row={instance_id:7,label:'nayla-concert-test'};
 const live={id:7,label:row.label};
 test('quotes with a conservative allowance for traffic',()=> {
   const q=validateConcertOffer(offer,.08);
   assert.equal(q.offerId,31); assert.ok(q.estimatedUsd >= .151 && q.estimatedUsd <= .152);
+  assert.equal(q.uploadUsdPerTb,2);
+  assert.equal(validateConcertOffer({...offer,verified:undefined,verification:'verified'},.08).offerId,31);
 });
 test('blocks repricing, unknown or expensive bandwidth, unqualified hosts and GPUs',()=> {
-  for(const o of [{...offer,dph_total:.09},{...offer,inet_up_cost:null},{...offer,inet_down_cost:11},
+  for(const o of [{...offer,dph_total:.09},{...offer,inet_up_cost:null},{...offer,inet_down_cost:.011},
     {...offer,verified:false},{...offer,rented:true},{...offer,gpu_name:'RTX 4090'},{...offer,num_gpus:2},
-    {...offer,disk_space:16},{...offer,reliability:undefined}]) assert.equal(validateConcertOffer(o,.08),null);
+    {...offer,disk_space:16},{...offer,reliability:undefined},{...offer,direct_port_count:4},{...offer,cuda_max_good:12.6}]) assert.equal(validateConcertOffer(o,.08),null);
 });
 test('requires a recent non-future watchdog heartbeat',()=> {
   const now=100_000_000;

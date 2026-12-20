@@ -24,7 +24,8 @@ export async function getConcertLease(id: string, uid: string): Promise<Lease | 
 }
 const eligibleModels=['RTX 2070','RTX 3060 Ti','Tesla T4','T4'];
 const concertProfile = {workload:'probe' as const, diskGb:DISK_GB, minGpuRamGb:7.5,
-  minCpuRamGb:8, maxHourlyUsd:.20, maxRuntimeMinutes:45};
+  minCpuRamGb:8, maxHourlyUsd:.20, maxRuntimeMinutes:45,
+  cudaWorker:{minCuda:12.9,minComputeCap:750,maxComputeCap:999,cpuArch:'amd64' as const}};
 export async function currentConcertLease(uid: string): Promise<Lease | null> {
   const q=await leases().select('*').eq('user_id',uid).is('deleted_at',null).maybeSingle();
   if(q.error) throw q.error;
