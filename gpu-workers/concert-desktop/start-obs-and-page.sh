@@ -17,9 +17,27 @@ if command -v xdpyinfo >/dev/null; then
   done
   xdpyinfo >/dev/null 2>&1 || { echo 'Vast desktop is not ready.' >&2; exit 1; }
 fi
-for cmd in google-chrome-stable obs; do
+for cmd in vglrun glxinfo google-chrome-stable obs; do
   command -v "$cmd" >/dev/null || { echo "$cmd is missing." >&2; exit 1; }
 done
+# Vast's menu launcher prepends vglrun. Calling Chrome directly from
+# Supervisor bypasses that wrapper and can select llvmpipe instead.
+# Check the NVIDIA OpenGL renderer before launching; this is not itself
+# evidence that Chrome enabled WebGL (verify chrome://gpu afterwards).
+export VGL_DISPLAY="${VGL_DISPLAY:-egl}"
+for ((i=0;i<8;i++)); do
+  renderer="$(timeout 5 vglrun glxinfo -B 2>/dev/null | awk '/^OpenGL renderer string:/ && !seen++ { print }' || true)"
+  if [[ "$renderer" =~ NVIDIA && ! "$renderer" =~ llvmpipe|softpipe|SwiftShader ]]; then
+    printf 'GPU preflight: %s
+' "$renderer"
+    break
+  fi
+  sleep 2
+done
+[[ "$renderer" =~ NVIDIA && ! "$renderer" =~ llvmpipe|softpipe|SwiftShader ]] || {
+  echo 'No NVIDIA OpenGL renderer under VirtualGL; not starting a software-only concert.' >&2
+  exit 1
+}
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Open as an app window without changing the user's primary Chrome profile.
 # No stream key, remote WebSocket control, schedules, or automatic broadcast.
@@ -31,7 +49,7 @@ esac
 
 profile="${XDG_CONFIG_HOME:-$HOME/.config}/ajn-concert-chrome"
 mkdir -p "$profile"
-google-chrome-stable --user-data-dir="$profile" --no-first-run --no-default-browser-check \
+vglrun google-chrome-stable --user-data-dir="$profile" --no-first-run --no-default-browser-check \
   --app="$stage" --window-position=0,0 --window-size=720,1280 &
 chrome_pid=$!
 bash "$here/open-obs-concert.sh" &

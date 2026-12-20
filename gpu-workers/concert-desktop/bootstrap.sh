@@ -36,6 +36,7 @@ fi
 
 packages=()
 if ! command -v obs >/dev/null; then packages+=(obs-studio); fi
+if ! command -v glxinfo >/dev/null; then packages+=(mesa-utils); fi
 
 # Official desktop images bundle a real browser. For older images, only install
 # Firefox if its official Mozilla repository is configured. Ubuntu's snap

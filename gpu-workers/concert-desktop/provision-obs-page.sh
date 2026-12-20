@@ -23,6 +23,10 @@ if [[ -n "${AJN_PILOT_EMAIL:-}" ]]; then
   [[ "${AJN_PILOT_EMAIL}" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}$ ]] ||
     { echo 'A single operator email is required for the temporary tunnel.' >&2; exit 64; }
   [[ "$(uname -m)" == x86_64 ]] || { echo 'Tunnel pilot requires amd64.' >&2; exit 1; }
+  # This pilot has its own email-gated tunnel. Do not leave Vast's parallel
+  # automatic portal/desktop Quick Tunnels running on this disposable host.
+  supervisorctl stop tunnel_manager
+  echo 'Vast default tunnel manager stopped for private pilot.' 
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 \
     https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64 -o "$tmp/cloudflared"
   printf '%s  %s\n' 758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2 "$tmp/cloudflared" | sha256sum -c
@@ -61,8 +65,9 @@ startsecs=2
 startretries=0
 stopasgroup=true
 killasgroup=true
-stdout_logfile=/var/log/portal/ajn-concert-desktop.log
-stderr_logfile=/var/log/portal/ajn-concert-desktop-error.log
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+redirect_stderr=true
 CONF
 install -d -m 0755 /var/log/portal
 install -m 0644 "$tmp/ajn-concert-desktop.conf" /etc/supervisor/conf.d/ajn-concert-desktop.conf
