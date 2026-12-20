@@ -5,9 +5,13 @@ La API nueva no cambia los trabajos del editor ni el concierto. No transmite ni 
 ## Activación controlada
 
 1. Aplica `supabase_concert_gpu.sql` en el proyecto autorizado. Las dos tablas quedan cerradas a clientes y el índice impide dos alquileres abiertos, incluso en solicitudes concurrentes.
-2. Para Vast, crea/revisa una plantilla **privada**, partiendo de Linux Desktop Container auténtico y con versión fijada. Usa el portal autenticado, no abras VNC, depuración ni OBS WebSocket. Sin almacenamiento adicional ni secretos de proveedor. Configura el provisionamiento según [la guía del escritorio](../gpu-workers/concert-desktop/README.md). Usa su ID numérico en `VAST_CONCERT_DESKTOP_TEMPLATE_ID`. Confirma el acceso desde el Tecno. No uses credenciales de producción o claves de transmisión en un host comunitario.
+2. Para Vast, crea/revisa una plantilla **privada**, partiendo de Linux Desktop Container auténtico y con versión fijada. Usa el portal autenticado, no abras VNC, depuración ni OBS WebSocket. Sin almacenamiento adicional ni secretos de proveedor. Configura el provisionamiento según [la guía del escritorio](../gpu-workers/concert-desktop/README.md). Usa su hash de plantilla en `VAST_CONCERT_DESKTOP_TEMPLATE_HASH`. Confirma el acceso desde el Tecno. No uses credenciales de producción o claves de transmisión en un host comunitario.
 3. Fija el UID Firebase del operador y un secreto aleatorio de 32+ caracteres en el servidor. Usa la misma clave del programador en el Worker, no en el navegador ni en el escritorio. Despliega el Worker programado en Cloudflare solo cuando se apruebe habilitar este flujo. Su único destino es la URL del editor; para una prueba aislada cambia el destino en esa rama y usa un entorno/base/llave separados. No configures el Worker contra producción antes de que el endpoint exista.
 4. Con `NAYLA_CONCERT_GPU_ENABLED=false`, confirma que el cron renueva la marca de salud y la ruta rechaza usuarios que no son el operador. Simula indisponibilidad y verifica que una solicitud pagada se rechaza. Confirma por separado el funcionamiento de DELETE/GET Vast y que la plantilla no crea volúmenes. Solo entonces habilita el modo y autoriza la primera prueba real. No hay reserva automática ni arranque por visitar la página.
+
+## Pantalla privada
+
+La ruta `/ensayo-gpu` usa la cuenta del editor; busca una oferta en las tres tarjetas aprobadas y prefiere América. No inicia el alquiler al cotizar. La confirmación muestra el precio y la sesión puede recuperarse al reabrir la pantalla.
 
 ## API
 

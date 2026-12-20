@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { z } from 'zod';
 import { requireFirebaseUser } from '../../../../lib/firebaseAdmin';
-import { endConcertLease, exposeLease, getConcertLease, quoteConcert, startConcertLease } from '../../../../lib/gpu/concertLease';
+import { currentConcertLease, endConcertLease, exposeLease, getConcertLease, quoteConcert, startConcertLease } from '../../../../lib/gpu/concertLease';
 
 const idSchema=z.string().uuid();
 const offerSchema=z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -14,11 +14,15 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse) {
   if(!process.env.NAYLA_CONCERT_OPERATOR_UID || uid!==process.env.NAYLA_CONCERT_OPERATOR_UID)
     return res.status(403).json({error:'Ensayo privado.'});
   try {
-    if(req.method==='GET' && req.query.offerId && !req.query.id) {
-      const parsed=offerSchema.safeParse(req.query.offerId);
+    if(req.method==='GET' && req.query.current==='1') {
+      const row=await currentConcertLease(uid);
+      return res.json({session:row?exposeLease(row):null});
+    }
+    if(req.method==='GET' && (req.query.offerId||req.query.quote==='1') && !req.query.id) {
+      const parsed=offerSchema.optional().safeParse(req.query.offerId);
       if(!parsed.success) return res.status(400).json({error:'Oferta inválida.'});
       const quote=await quoteConcert(parsed.data);
-      return quote ? res.json({quote}) : res.status(409).json({error:'Oferta fuera de límite o no disponible.'});
+      return quote ? res.json({quote, rentalEnabled:process.env.NAYLA_CONCERT_GPU_ENABLED==='true'}) : res.status(409).json({error:'Oferta fuera de límite o no disponible.'});
     }
     if(req.method==='GET'||req.method==='DELETE') {
       const id=idSchema.safeParse(req.query.id);

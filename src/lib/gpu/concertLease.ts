@@ -22,10 +22,25 @@ export async function getConcertLease(id: string, uid: string): Promise<Lease | 
   if (q.error) throw q.error;
   return q.data as Lease | null;
 }
-export async function quoteConcert(offerId: number, ceiling?: number) {
-  const offers = await searchVastOffers({workload:'probe', diskGb:DISK_GB, minGpuRamGb:7.5,
-    minCpuRamGb:8, maxHourlyUsd:.20, maxRuntimeMinutes:45}, .97, offerId);
-  return validateConcertOffer(offers.find(o => Number(o.id) === offerId), ceiling);
+const eligibleModels=['RTX 2070','RTX 3060 Ti','Tesla T4','T4'];
+const concertProfile = {workload:'probe' as const, diskGb:DISK_GB, minGpuRamGb:7.5,
+  minCpuRamGb:8, maxHourlyUsd:.20, maxRuntimeMinutes:45};
+export async function currentConcertLease(uid: string): Promise<Lease | null> {
+  const q=await leases().select('*').eq('user_id',uid).is('deleted_at',null).maybeSingle();
+  if(q.error) throw q.error;
+  return q.data as Lease | null;
+}
+export async function quoteConcert(offerId?: number, ceiling?: number) {
+  const offers=await searchVastOffers(concertProfile,.97,offerId,undefined,undefined,
+    offerId === undefined ? eligibleModels : undefined);
+  const candidates=offers.flatMap(offer=>{
+    if(offerId !== undefined && Number(offer.id)!==offerId) return [];
+    const quote=validateConcertOffer(offer,ceiling);
+    if(!quote) return [];
+    const location=String(offer.geolocation||'');
+    return [{...quote,location,americas:/,\s*(?:US|CA|BR|CL|CO|MX|PE|AR|EC)\b/i.test(location)}];
+  });
+  return candidates.sort((a,b)=>Number(b.americas)-Number(a.americas)||a.hourlyUsd-b.hourlyUsd)[0]??null;
 }
 
 async function setPending(row: Lease, instanceId?: number) {
@@ -46,9 +61,9 @@ export async function startConcertLease({id, uid, offerId, ceiling}: {id:string;
   // Replays do not rent. This also recovers an ambiguous client response.
   const existing = await getConcertLease(id, uid);
   if (existing) return existing;
-  const templateId = Number(process.env.VAST_CONCERT_DESKTOP_TEMPLATE_ID);
+  const templateHash = process.env.VAST_CONCERT_DESKTOP_TEMPLATE_HASH || '';
   if(process.env.NAYLA_CONCERT_GPU_ENABLED !== 'true' || !process.env.NAYLA_CONCERT_WATCHDOG_SECRET ||
-    !Number.isSafeInteger(templateId) || templateId < 1) throw new Error('El escritorio de ensayo todavía no está habilitado.');
+    !/^[0-9a-f]{32}$/i.test(templateHash)) throw new Error('El escritorio de ensayo todavía no está habilitado.');
   const heartbeat = await getGpuSupabaseAdmin().from('concert_gpu_watchdog').select('checked_at').eq('id',1).maybeSingle();
   if(heartbeat.error || !watchdogIsFresh(heartbeat.data?.checked_at,Date.now())) throw new Error('No hay confirmación reciente del borrado automático.');
   const quote = await quoteConcert(offerId,ceiling);
@@ -68,7 +83,7 @@ export async function startConcertLease({id, uid, offerId, ceiling}: {id:string;
   const row=created.data as Lease;
   let instanceId: number | undefined;
   try {
-    instanceId=await createVastConcertDesktop({offerId,templateId,label:row.label,diskGb:DISK_GB});
+    instanceId=await createVastConcertDesktop({offerId,templateHash,label:row.label,diskGb:DISK_GB});
     const pending=await leases().update({instance_id:instanceId,status:'active',
       expires_at:new Date(Date.parse(row.created_at)+TTL_MS).toISOString()}).eq('id',id)
       .eq('status','renting').gt('expires_at',new Date().toISOString()).select('*').maybeSingle();
