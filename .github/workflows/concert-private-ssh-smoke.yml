@@ -1,0 +1,24 @@
+name: Concert private OpenSSH smoke
+on:
+  push:
+    branches: [codex/concert-gpu-pricing-policy]
+    paths:
+      - '.github/workflows/concert-private-ssh-smoke.yml'
+      - 'gpu-workers/concert-desktop/oracle-relay/**'
+permissions:
+  contents: read
+jobs:
+  disposable-openssh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: gpu-workers/concert-desktop/oracle-relay
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build disposable fixture
+        run: docker build -f Dockerfile.smoke -t ajn-ssh-fixture .
+      - name: Test without external network, host mounts or exposed ports
+        run: docker run --rm --network none ajn-ssh-fixture
