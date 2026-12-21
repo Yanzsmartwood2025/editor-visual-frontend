@@ -6,10 +6,10 @@ set -Eeuo pipefail
 cd "$(dirname "$0")"
 root=$(pwd -P)
 umask 022
-work=$(mktemp -d)
+work=$(mktemp -d /run/ajn-ssh-test.XXXXXXXX)
 daemon= transport=
 cleanup() { if [[ -n $transport ]];then kill "$transport" 2>/dev/null||:;fi; if [[ -n $daemon ]];then kill "$daemon" 2>/dev/null||:;fi; rm -rf "$work"; }
-trap cleanup EXIT
+trap 'code=$?; if (( code != 0 )) && [[ -r $work/sshd.log ]];then cat "$work/sshd.log" >&2;fi; cleanup; exit "$code"' EXIT
 chmod 755 "$work"
 mkdir -p /run/sshd
 useradd --no-create-home --shell /usr/sbin/nologin ajn-fixture
@@ -49,7 +49,7 @@ CONF
 printf '[127.0.0.1]:22222 %s\n' "$(cut -d' ' -f1-2 host.pub)" > pinned-host
 sleep .3
 opts=(-p 22222 -i "$work/client" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$work/pinned-host" -o ExitOnForwardFailure=yes -o ConnectTimeout=2)
-if timeout 4 ssh "${opts[@]}" -N -R 127.0.0.1:16103:127.0.0.1:16100 ajn-fixture@127.0.0.1; then echo 'wrong forwarding port accepted';exit 1;else [[ $? = 255 ]];fi
+if timeout 4 ssh "${opts[@]}" -N -R 127.0.0.1:16103:127.0.0.1:16100 ajn-fixture@127.0.0.1 2> "$work/wrong-port.log"; then echo 'wrong forwarding port accepted';exit 1;else [[ $? = 255 ]] && grep -qi 'remote port forwarding failed' "$work/wrong-port.log";fi
 ssh "${opts[@]}" -N -R 127.0.0.1:16101:127.0.0.1:16100 ajn-fixture@127.0.0.1 & transport=$!
 sleep .4; kill -0 "$transport"
 AJN_REAL_SSH=1 node "$root/test-ws.mjs"
