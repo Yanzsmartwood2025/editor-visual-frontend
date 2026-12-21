@@ -1,3 +1,4 @@
+import { liumConcertQuote, quoteWithFallback } from '../../../../lib/gpu/liumConcertQuote.mjs';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { z } from 'zod';
 import { requireFirebaseUser } from '../../../../lib/firebaseAdmin';
@@ -28,7 +29,13 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse) {
     if(req.method==='GET' && (req.query.offerId||req.query.quote==='1') && !req.query.id) {
       const parsed=offerSchema.optional().safeParse(req.query.offerId);
       if(!parsed.success) return res.status(400).json({error:'Oferta inválida.'});
-      const quote=await quoteConcert(parsed.data,undefined,req.query.emergency==='1');
+      const emergency=req.query.emergency==='1';
+      if(parsed.data===undefined) {
+        const result=await quoteWithFallback(()=>quoteConcert(undefined,undefined,emergency),()=>liumConcertQuote(emergency ? .20 : .15));
+        if(result.error) return res.status(409).json(result);
+        return res.json({...result,rentalEnabled:Boolean(result.quote)&&process.env.NAYLA_CONCERT_GPU_ENABLED==='true'});
+      }
+      const quote=await quoteConcert(parsed.data,undefined,emergency);
       return quote ? res.json({quote, rentalEnabled:process.env.NAYLA_CONCERT_GPU_ENABLED==='true'}) : res.status(409).json({error:'Oferta fuera de límite o no disponible.'});
     }
     if(req.method==='GET'||req.method==='DELETE') {

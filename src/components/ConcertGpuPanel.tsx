@@ -4,12 +4,14 @@ import type {FirebaseSession} from '../lib/firebaseClient';
 
 type Quote={offerId:number;gpu:string;location:string;hourlyUsd:number;estimatedUsd:number};
 type Lease={id:string;status:'renting'|'active'|'cleanup_pending'|'deleted';desktop:string|null;deletedAt:string|null;expiresAt:string};
-type Reply={quote?:Quote;session?:Lease|null;rentalEnabled?:boolean;error?:string};
+type ManualQuote={gpu:string;location:string;hourlyUsd:number;url:string};
+type Reply={fallback?:ManualQuote;quote?:Quote;session?:Lease|null;rentalEnabled?:boolean;error?:string};
 const api='/api/gpu/concert';
 const usd=(n:number)=>new Intl.NumberFormat('es-EC',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:3}).format(n);
 const statusText={renting:'Arrancando',active:'Escritorio alquilado',cleanup_pending:'Verificando el borrado',deleted:'Instancia eliminada'};
 
 export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
+  const [fallback,setFallback]=useState<ManualQuote|null>(null);
   const [quote,setQuote]=useState<Quote|null>(null);
   const [lease,setLease]=useState<Lease|null>(null);
   const [enabled,setEnabled]=useState(false);
@@ -43,18 +45,18 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
   }
   const refreshQuote=useCallback(async (emergency=false)=>{
     const q=await request('?quote=1'+(emergency?'&emergency=1':''));
-    setQuote(q.quote??null);setEnabled(q.rentalEnabled===true);
+    setFallback(q.fallback??null);setQuote(q.quote??null);setEnabled(q.rentalEnabled===true);
   },[request]);
   const currentId=lease?.id;
   const currentStatus=lease?.status;
   useEffect(()=>{
     if(!auth|| (currentId && currentStatus!=='deleted'))return;
     let mounted=true;
-    void request('?quote=1').then(q=>{if(mounted){setQuote(q.quote??null);setEnabled(q.rentalEnabled===true);}})
+    void request('?quote=1').then(q=>{if(mounted){setFallback(q.fallback??null);setQuote(q.quote??null);setEnabled(q.rentalEnabled===true);}})
       .catch(e=>{if(mounted)setNotice(e.message);});
     return ()=>{mounted=false;};
   },[auth,currentId,currentStatus,request]);
-  function getQuote(emergency=false){return act(async()=>{setQuote(null);setEnabled(false);await refreshQuote(emergency);});}
+  function getQuote(emergency=false){return act(async()=>{setFallback(null);setQuote(null);setEnabled(false);await refreshQuote(emergency);});}
   function start(){return act(async()=>{
     if(!quote||!enabled||busy)return;
     const id=window.crypto.randomUUID();
@@ -78,6 +80,7 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
           {quote.hourlyUsd>.15&&<strong>Emergencia · </strong>}<strong>{quote.gpu}</strong> {quote.location&&('· '+quote.location)} · {usd(quote.hourlyUsd)}/h más tráfico.<br/>
           Estimado con margen: {usd(quote.estimatedUsd)}. No es un tope de cobro.
         </p>}
+        {fallback&&<p>Referencia de Lium: {fallback.gpu} · {fallback.location} · {usd(fallback.hourlyUsd)}/h. <a href={fallback.url} rel="noreferrer" target="_blank">Ver oferta en Lium (gestión manual)</a>. El editor no alquila ni destruye esta máquina.</p>}
         <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
           <button type="button" onClick={start} disabled={busy||!quote||!enabled}
               aria-describedby={quote?'concert-gpu-quote':undefined}
