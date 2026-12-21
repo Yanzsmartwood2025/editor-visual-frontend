@@ -41,8 +41,8 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
     try{await action();}catch(e){setNotice(e instanceof Error?e.message:'No se pudo verificar la operación.');}
     finally{setBusy(false);}
   }
-  const refreshQuote=useCallback(async ()=>{
-    const q=await request('?quote=1');
+  const refreshQuote=useCallback(async (emergency=false)=>{
+    const q=await request('?quote=1'+(emergency?'&emergency=1':''));
     setQuote(q.quote??null);setEnabled(q.rentalEnabled===true);
   },[request]);
   const currentId=lease?.id;
@@ -54,12 +54,12 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
       .catch(e=>{if(mounted)setNotice(e.message);});
     return ()=>{mounted=false;};
   },[auth,currentId,currentStatus,request]);
-  function getQuote(){return act(async()=>{setQuote(null);setEnabled(false);await refreshQuote();});}
+  function getQuote(emergency=false){return act(async()=>{setQuote(null);setEnabled(false);await refreshQuote(emergency);});}
   function start(){return act(async()=>{
     if(!quote||!enabled||busy)return;
     const id=window.crypto.randomUUID();
     try{
-      const q=await request('',{method:'POST',body:JSON.stringify({id,offerId:quote.offerId,hourlyCeilingUsd:quote.hourlyUsd,confirmRental:true})});
+      const q=await request('',{method:'POST',body:JSON.stringify({id,offerId:quote.offerId,hourlyCeilingUsd:quote.hourlyUsd,confirmRental:true,emergency:quote.hourlyUsd>.15})});
       if(q.session)setLease(q.session);
     }catch(e){await update().catch(()=>undefined);throw e;}
   });}
@@ -75,7 +75,7 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
     {!auth?<p style={{color:'#ccc'}}>Inicia sesión en el editor para cotizar.</p>:<>
       {(!lease||lease.status==='deleted')&&<>
         {quote&&<p id="concert-gpu-quote" style={{fontSize:'.85rem'}}>
-          <strong>{quote.gpu}</strong> {quote.location&&('· '+quote.location)} · {usd(quote.hourlyUsd)}/h más tráfico.<br/>
+          {quote.hourlyUsd>.15&&<strong>Emergencia · </strong>}<strong>{quote.gpu}</strong> {quote.location&&('· '+quote.location)} · {usd(quote.hourlyUsd)}/h más tráfico.<br/>
           Estimado con margen: {usd(quote.estimatedUsd)}. No es un tope de cobro.
         </p>}
         <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
@@ -84,7 +84,8 @@ export default function ConcertGpuPanel({auth}:{auth:FirebaseSession|null}) {
               style={{minHeight:44,border:0,borderRadius:999,padding:'0 15px',background:enabled&&quote?'#fff':'#444',color:enabled&&quote?'#111':'#ccc',fontWeight:800}}>
             {busy?'Un momento…':'Encender PC GPU'}
           </button>
-          <button type="button" onClick={getQuote} disabled={busy} style={{minHeight:44,padding:'0 12px',border:'1px solid #555',borderRadius:999,color:'#eee',background:'#171717'}}>Actualizar oferta</button>
+          <button type="button" onClick={()=>getQuote()} disabled={busy} style={{minHeight:44,padding:'0 12px',border:'1px solid #555',borderRadius:999,color:'#eee',background:'#171717'}}>Actualizar oferta</button>
+          <button type="button" onClick={()=>getQuote(true)} disabled={busy}>Buscar emergencia (hasta $0,20/h)</button>
         </div>
         {!enabled&&<p style={{color:'#aaa',fontSize:'.75rem'}}>Alquiler deshabilitado en esta vista. No se te cobrará al cotizar.</p>}
       </>}

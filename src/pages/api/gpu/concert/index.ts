@@ -5,7 +5,7 @@ import { currentConcertLease, endConcertLease, exposeLease, getConcertLease, quo
 
 const idSchema=z.string().uuid();
 const offerSchema=z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const startSchema=z.object({id:idSchema,offerId:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),hourlyCeilingUsd:z.number().positive().max(.20),confirmRental:z.literal(true)}).strict();
+const startSchema=z.object({id:idSchema,offerId:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),hourlyCeilingUsd:z.number().positive().max(.20),confirmRental:z.literal(true),emergency:z.boolean().optional()}).strict();
 
 export default async function handler(req:NextApiRequest,res:NextApiResponse) {
   res.setHeader('Cache-Control','no-store');
@@ -28,7 +28,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse) {
     if(req.method==='GET' && (req.query.offerId||req.query.quote==='1') && !req.query.id) {
       const parsed=offerSchema.optional().safeParse(req.query.offerId);
       if(!parsed.success) return res.status(400).json({error:'Oferta inválida.'});
-      const quote=await quoteConcert(parsed.data);
+      const quote=await quoteConcert(parsed.data,undefined,req.query.emergency==='1');
       return quote ? res.json({quote, rentalEnabled:process.env.NAYLA_CONCERT_GPU_ENABLED==='true'}) : res.status(409).json({error:'Oferta fuera de límite o no disponible.'});
     }
     if(req.method==='GET'||req.method==='DELETE') {
@@ -42,8 +42,8 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse) {
     if(req.method==='POST') {
       const parsed=startSchema.safeParse(req.body);
       if(!parsed.success) return res.status(400).json({error:'Confirma el alquiler y el precio máximo por hora.'});
-      const {id,offerId,hourlyCeilingUsd}=parsed.data;
-      return res.status(202).json({session:exposeLease(await startConcertLease({id,uid,offerId,ceiling:hourlyCeilingUsd}))});
+      const {id,offerId,hourlyCeilingUsd,emergency}=parsed.data;
+      return res.status(202).json({session:exposeLease(await startConcertLease({id,uid,offerId,ceiling:hourlyCeilingUsd,emergency}))});
     }
     res.setHeader('Allow','GET, POST, DELETE');
     return res.status(405).end();
