@@ -1,0 +1,7 @@
+# Build a disposable test image; do not deploy or configure a live host.
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server openssh-client && rm -rf /var/lib/apt/lists/*
+WORKDIR /fixture
+COPY . .
+ENV AJN_DISPOSABLE_SSH_FIXTURE=run-isolated
+CMD ["bash", "smoke-real-ssh.sh"]
