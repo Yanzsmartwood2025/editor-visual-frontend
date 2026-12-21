@@ -1,3 +1,4 @@
+import { desktopForLease, gatewayReady } from './concertDesktopRelay.mjs';
 import { getGpuSupabaseAdmin } from './jobStore';
 import {
   createVastConcertDesktop, destroyVastInstance, findVastConcertDesktopIds, getVastAccountSummary,
@@ -12,10 +13,10 @@ type Lease = { id:string; user_id:string; label:string; offer_id:number; instanc
   created_at:string; expires_at:string; deleted_at:string|null };
 
 function leases() { return getGpuSupabaseAdmin().from('concert_gpu_leases'); }
-export function exposeLease(row: Lease) {
+export async function exposeLease(row: Lease) {
   return { id:row.id, status:row.status, instanceId:row.instance_id, hourlyUsd:Number(row.hourly_usd),
     estimatedUsd:Number(row.estimated_usd), expiresAt:row.expires_at, deletedAt:row.deleted_at,
-    desktop: row.status === 'active' ? 'https://cloud.vast.ai/instances/' : null };
+    desktop: await desktopForLease(row,process.env) };
 }
 export async function getConcertLease(id: string, uid: string): Promise<Lease | null> {
   const q = await leases().select('*').eq('id', id).eq('user_id', uid).maybeSingle();
@@ -68,6 +69,7 @@ export async function startConcertLease({id, uid, offerId, ceiling, emergency=fa
     !/^[0-9a-f]{32}$/i.test(templateHash)) throw new Error('El escritorio de ensayo todavía no está habilitado.');
   const heartbeat = await getGpuSupabaseAdmin().from('concert_gpu_watchdog').select('checked_at').eq('id',1).maybeSingle();
   if(heartbeat.error || !watchdogIsFresh(heartbeat.data?.checked_at,Date.now())) throw new Error('No hay confirmación reciente del borrado automático.');
+  if(!(await gatewayReady(process.env))) throw new Error('El escritorio privado aún no está disponible.');
   const quote = await quoteConcert(offerId,ceiling,emergency);
   if(!quote) throw new Error('La oferta cambió o no cumple el límite y requisitos del ensayo.');
   const {balance} = await getVastAccountSummary();
