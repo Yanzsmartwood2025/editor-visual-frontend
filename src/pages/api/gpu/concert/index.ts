@@ -19,7 +19,33 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse) {
     return res.status(503).json({error:'El alquiler de concierto está deshabilitado en producción.'});
   }
   let uid:string;
-  try { uid=(await requireFirebaseUser(req)).uid; } catch {return res.status(401).json({error:'Inicia sesión.'});}
+  if (process.env.VERCEL_ENV === 'preview') {
+    // Verification only. Do not load production service-account credentials into Preview.
+    const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim();
+    if (!projectId || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+      return res.status(503).json({error:'La verificación de Firebase no está configurada para esta vista de prueba.'});
+    }
+    const authorization = req.headers.authorization;
+    const token = typeof authorization === 'string' && authorization.match(/^Bearer ([^\s]+)$/i)?.[1];
+    if (!token) return res.status(401).json({error:'Inicia sesión.'});
+    try {
+      const [{ getApps, initializeApp }, { getAuth }] = await Promise.all([
+        import('firebase-admin/app'), import('firebase-admin/auth'),
+      ]);
+      const appName = 'concert-preview-token-verifier';
+      const app = getApps().find(app => app.name === appName)
+        ?? initializeApp({projectId}, appName);
+      const identity = await getAuth(app).verifyIdToken(token);
+      if (identity.email_verified !== true) {
+        return res.status(403).json({error:'Verifica primero el correo de la cuenta de Google.'});
+      }
+      uid = identity.uid;
+    } catch {
+      return res.status(401).json({error:'No se pudo validar la sesión de Google.'});
+    }
+  } else {
+    try { uid=(await requireFirebaseUser(req)).uid; } catch {return res.status(401).json({error:'Inicia sesión.'});}
+  }
   if(!process.env.NAYLA_CONCERT_OPERATOR_UID || uid!==process.env.NAYLA_CONCERT_OPERATOR_UID)
     return res.status(403).json({error:'Ensayo privado.'});
   try {
