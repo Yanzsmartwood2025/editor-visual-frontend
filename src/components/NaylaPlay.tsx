@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { firebaseHeaders } from '../lib/apiClient';
+import { validateGameBrowserUrl } from '../lib/play/browserSession';
 import type { FirebaseSession } from '../lib/firebaseClient';
 
 type PlayCard = {
@@ -43,6 +44,31 @@ export default function NaylaPlay({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [checkingSession, setCheckingSession] = useState(false);
+  const [sessionNote, setSessionNote] = useState('');
+  const privatePreview = process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
+  async function checkBrowserSession() {
+    if (!session || checkingSession) return;
+    setCheckingSession(true);
+    setSessionNote('');
+    try {
+      const response = await fetch('/api/play/browser-session', {
+        method: 'GET', cache: 'no-store', headers: firebaseHeaders(session),
+      });
+      const result = response.ok ? await response.json() : null;
+      const target = result?.state === 'ready' && typeof result.expiresAt === 'number' &&
+        result.expiresAt > Date.now() ? validateGameBrowserUrl(result.url) : null;
+      if (target) {
+        window.location.assign(target.href);
+        return;
+      }
+      setSessionNote('No hay una sesión privada activa. No se hizo ningún alquiler.');
+    } catch {
+      setSessionNote('No se pudo comprobar la sesión. No se hizo ningún alquiler.');
+    } finally {
+      setCheckingSession(false);
+    }
+  }
 
   const loadQuote = useCallback(async () => {
     if (!session) {
@@ -216,6 +242,21 @@ export default function NaylaPlay({
               </div>
             </div>
           </div>
+
+          {privatePreview && (
+            <section aria-label="Prueba privada de Juegos"
+              style={{ border: '1px solid #303030', borderRadius: 18, padding: 16, marginBottom: 14, background: '#101010' }}>
+              <div style={{ fontWeight: 800, marginBottom: 8 }}>Prueba privada · sin alquiler automático</div>
+              <button type="button" disabled={!session || checkingSession}
+                onClick={() => void checkBrowserSession()}
+                style={{ borderRadius: 999, padding: '10px 17px', background: '#1b1b1b', border: '1px solid #474747', fontWeight: 800 }}>
+                {checkingSession ? 'Comprobando…' : 'Jugar en el navegador'}
+              </button>
+              <p role="status" aria-live="polite" style={{ color: '#bbb', fontSize: '.8rem', marginTop: 8 }}>
+                {sessionNote || (!session ? 'Inicia sesión para comprobar el acceso.' : 'Este botón no alquila una tarjeta.')}
+              </p>
+            </section>
+          )}
 
           {error && (
             <div

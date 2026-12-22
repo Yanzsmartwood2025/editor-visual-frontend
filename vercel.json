@@ -5,6 +5,7 @@
     "deploymentEnabled": {
       "**": false,
       "codex/3d-character-creator-meshy-flow": true,
+      "codex/nayla-play-private-trial": true,
       "main": true
     }
   },
