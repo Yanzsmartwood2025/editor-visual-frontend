@@ -55,7 +55,13 @@ export default function NaylaPlay({
       const response = await fetch('/api/play/browser-session', {
         method: 'GET', cache: 'no-store', headers: firebaseHeaders(session),
       });
-      const result = response.ok ? await response.json() : null;
+      if (!response.ok) {
+        setSessionNote(response.status === 401 || response.status === 403
+          ? 'No se pudo validar la sesión. No se hizo ningún alquiler.'
+          : 'No se pudo comprobar la sesión. No se hizo ningún alquiler.');
+        return;
+      }
+      const result = await response.json();
       const target = result?.state === 'ready' && typeof result.expiresAt === 'number' &&
         result.expiresAt > Date.now() ? validateGameBrowserUrl(result.url) : null;
       if (target) {

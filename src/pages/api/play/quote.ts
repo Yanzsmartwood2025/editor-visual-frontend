@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireFirebaseUser } from '../../../lib/firebaseAdmin';
+import { isPrivateGamesPreview, requireGamesPreviewUid } from '../../../lib/play/previewIdentity';
 import { quoteNaylaPlay } from '../../../lib/play/quote';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -8,7 +9,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    await requireFirebaseUser(req);
+    if (isPrivateGamesPreview()) await requireGamesPreviewUid(req);
+    else await requireFirebaseUser(req);
   } catch {
     return res.status(401).json({ error: 'Token Firebase inválido.' });
   }
