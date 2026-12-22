@@ -1,4 +1,4 @@
-const desktopOrigin = 'https://escritorio.ajnliq128.com';
+export const desktopOrigin = 'https://escritorio.ajnliq128.com';
 const leasePattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const leaseIdPattern = new RegExp('^' + leasePattern + '$');
 const readyPath = new RegExp('^/desktop/' + leasePattern + '/$');

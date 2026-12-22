@@ -68,7 +68,11 @@ export default function NaylaPlay({
         window.location.assign(target.href);
         return;
       }
-      setSessionNote('No hay una sesión privada activa. No se hizo ningún alquiler.');
+      setSessionNote(result?.oracleCheck === 'reached_closed'
+        ? 'Oracle respondió desde Nayla Play. El escritorio sigue cerrado. No se hizo ningún alquiler.'
+        : result?.oracleCheck === 'failed'
+          ? 'No se pudo comprobar Oracle. No se hizo ningún alquiler.'
+          : 'No hay una sesión privada activa. No se hizo ningún alquiler.');
     } catch {
       setSessionNote('No se pudo comprobar la sesión. No se hizo ningún alquiler.');
     } finally {
