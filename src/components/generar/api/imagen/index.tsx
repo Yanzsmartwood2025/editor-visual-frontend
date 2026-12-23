@@ -1,3 +1,5 @@
+import PrivateMediaDownload from '../../PrivateMediaDownload';
+import VisualAppDraft from '../../VisualAppDraft';
 import { useEffect, useRef, useState } from 'react';
 import { firebaseHeaders } from '../../../../lib/apiClient';
 import type { GenerarMediaItem, GenerarModuleProps } from '../../types';
@@ -243,6 +245,7 @@ export default function ApiImagenModule({ context }: GenerarModuleProps) {
                 <span>BÓVEDA PRIVADA</span>
               </div>
               <div className="generar-action-row">
+                <PrivateMediaDownload session={context.session} item={result}/>
                 <button
                   type="button"
                   className="generar-primary-action glass-glow-button"
@@ -261,6 +264,7 @@ export default function ApiImagenModule({ context }: GenerarModuleProps) {
             </div>
           )}
         </div>
+        <details className="generar-glass-panel" style={{gridColumn:"1 / -1"}}><summary>Aplicaciones específicas · API</summary><VisualAppDraft mode="api-image"/></details>
       </div>
     </section>
   );

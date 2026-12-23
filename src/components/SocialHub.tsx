@@ -1,3 +1,4 @@
+import StudioFlame from './generar/StudioFlame';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { FirebaseSession } from '../lib/firebaseClient';
 import { firebaseHeaders } from '../lib/apiClient';
@@ -1357,6 +1358,7 @@ export default function SocialHub({ session, projectId, results, onResultsUpload
           >
             {busy === 'sync' ? '…' : '↻'}
           </button>
+          <StudioFlame />
           <button
             type="button"
             aria-label="Cerrar Redes"

@@ -1,9 +1,10 @@
 // @ts-nocheck
 import dynamic from 'next/dynamic';
 import { NaylaEditorReview } from '../components/NaylaEditorReview';
+import NaturalEditWorkbench from '../components/NaturalEditWorkbench';
 import type { EditorReview } from '../lib/naylaEditorReview';
 /* eslint-disable */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { cleanNaylaChatText } from '../lib/naylaText';
 import Head from 'next/head';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -31,10 +32,12 @@ import {
   getVisualTimelineDurationSeconds,
   resolveVisualTimelineTime,
 } from '../lib/playerTimeline';
-import { getFirebaseSession, observeFirebaseSession, signOutFirebase, signInWithCustomTokenValue, type FirebaseSession } from '../lib/firebaseClient';
+import { getFirebaseSession, observeFirebaseSession, signOutFirebase, signInWithGoogle, checkGoogleRedirectResult, signInWithCustomTokenValue, type FirebaseSession } from '../lib/firebaseClient';
 import { firebaseHeaders } from '../lib/apiClient';
 import { Model3DWorkspace } from '../components/Model3DWorkspace';
 import GenerarWorkspace from '../components/generar/GenerarWorkspace';
+import StudioHome from '../components/generar/StudioHome';
+import StudioFlame from '../components/generar/StudioFlame';
 import DiagnosticsWorkspace from '../components/diagnostics/DiagnosticsWorkspace';
 import DiagnosticsClientReporter from '../components/diagnostics/DiagnosticsClientReporter';
 import { isDiagnosticsAdmin } from '../lib/diagnostics';
@@ -254,12 +257,14 @@ const createRenderRequestId = () => {
   });
 };
 
+const EditorCompositionPreview = dynamic(()=>import('../components/EditorCompositionPreview'), {ssr:false, loading:()=> <div role="status">Cargando vista compuesta…</div>});
 export default function NaylaCore() {
 
   const [darkMode, setDarkMode] = useState(true);
   const [session, setSession] = useState<FirebaseSession | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [loginPending,setLoginPending]=useState(false);
   const [iaApiKey, setIaApiKey] = useState('');
   const [iaPrompt, setIaPrompt] = useState('Haz un video con 3 clips y ponles subtítulos');
   const [iaLoading, setIaLoading] = useState(false);
@@ -319,9 +324,15 @@ export default function NaylaCore() {
   };
 
   const [mainNav, setMainNav] = useState<string>('boveda');
+  const [showStudioHome,setShowStudioHome] = useState(true);
+  const [studioReturnHome,setStudioReturnHome] = useState(false);
+  const [studioDedicated,setStudioDedicated] = useState(false);
   const [directGpuVideo, setDirectGpuVideo] = useState(0);
   useEffect(() => {
     const openGpuVideo = () => {
+      setShowStudioHome(false);
+      setStudioReturnHome(false);
+      setStudioDedicated(false);
       setDirectGpuVideo((current) => current + 1);
       setMainNav('generar');
       setIsChatOpen(false);
@@ -340,6 +351,7 @@ export default function NaylaCore() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('social_callback') !== '1') return;
+    setShowStudioHome(false);
 
     setMainNav('redes');
     setIsSubPanelOpen(true);
@@ -435,6 +447,8 @@ export default function NaylaCore() {
   const [nativePlaybackDurationSeconds, setNativePlaybackDurationSeconds] = useState(0);
   const [mediaActivaUrl, setMediaActivaUrl] = useState<string | null>(null);
   const [videoResultadoUrl, setVideoResultadoUrl] = useState<string | null>(null);
+  const [compositionPreviewOpen,setCompositionPreviewOpen] = useState(false);
+  const closeCompositionPreview=useCallback(()=>setCompositionPreviewOpen(false),[]);
   const [videoResultadoNombre, setVideoResultadoNombre] = useState<string | null>(null);
   const [videoResultadoEtiqueta, setVideoResultadoEtiqueta] = useState<string | null>(null);
   const [videoMetadata, setVideoMetadata] = useState({ width: 1080, height: 1920 });
@@ -1425,6 +1439,8 @@ export default function NaylaCore() {
   }, [isCleanMode]);
 
   const handleMainCarouselToolPress = (tool: any) => {
+    setStudioDedicated(false);
+    setStudioReturnHome(false);
     if (isPhoneViewport && centeredMainToolId !== tool.id) {
       setCenteredMainToolId(tool.id);
       centerCarouselItem(mainToolsCarouselRef.current, tool.id);
@@ -3704,7 +3720,8 @@ export default function NaylaCore() {
 
       if (!tokenHandled) {
         try {
-          const current = await getFirebaseSession();
+          const redirect = await checkGoogleRedirectResult().catch(()=>null);
+          const current = redirect ?? (await getFirebaseSession());
           if (!cancelled && current) {
             setSession(current);
             cargarDatosUsuario(current.user.id);
@@ -3738,21 +3755,19 @@ export default function NaylaCore() {
     };
   }, []);
 
-  // Sin sesión y ya terminamos de revisar token/sesión local: no hay forma de
-  // entrar aquí directamente, hay que volver al Home a iniciar sesión.
-  useEffect(() => {
-    if (showIntro || session || !authChecked) return;
-    const mainSiteUrl = process.env.NEXT_PUBLIC_MAIN_SITE_URL;
-    if (!mainSiteUrl) {
-      console.error('NEXT_PUBLIC_MAIN_SITE_URL no está configurada; no se puede redirigir al Home.');
-      setAuthError('Configuración incompleta: falta la URL del sitio principal.');
-      return;
-    }
-    const timer = setTimeout(() => {
-      window.location.href = mainSiteUrl;
-    }, authError ? 8000 : 300);
-    return () => clearTimeout(timer);
-  }, [showIntro, session, authChecked, authError]);
+  // La portada es pública; el editor y sus rutas de datos siguen detrás de Firebase.
+  // Se conserva el token del Home para entradas ya existentes, sin redirecciones automáticas a Cloudflare.
+  const loginWithGoogle = async () => {
+    if(loginPending) return;
+    setLoginPending(true);setAuthError('');
+    try {
+      const current=await signInWithGoogle();
+      if(current){setSession(current);cargarDatosUsuario(current.user.id);}
+    } catch {
+      setAuthError('No se pudo iniciar sesión con Google. Puedes volver al acceso de AJN.');
+    } finally {setLoginPending(false);}
+  };
+  const goToMainLogin=()=>{const url=process.env.NEXT_PUBLIC_MAIN_SITE_URL;if(url)window.location.assign(url);};
 
   const cargarMensajesDelChat = async (
     currentSession: FirebaseSession,
@@ -4818,7 +4833,8 @@ export default function NaylaCore() {
               console.warn(msj);
               showAlert(msj);
             }
-            setGlobalSettings(prev => ({ ...prev, ...opciones }));
+            const opcionesFiltradas=Object.fromEntries(Object.entries(opciones).filter(([key])=>opcionesGlobalesPermitidas.includes(key)));
+            setGlobalSettings(prev => ({ ...prev, ...opcionesFiltradas }));
             return;
           }
 
@@ -4834,7 +4850,7 @@ export default function NaylaCore() {
           setLineaDeTiempo(prev => {
             let modificado = false;
             const arr = prev.map(clip => {
-              if (clip.etiqueta === etiqueta) { modificado = true; return { ...clip, ...opciones }; }
+              if (clip.etiqueta === etiqueta) { modificado = true; return { ...clip, ...Object.fromEntries(Object.entries(opciones).filter(([key])=>opcionesPermitidas.includes(key))) }; }
               return clip;
             });
             if(modificado) setTimeout(() => sincronizarLineaDeTiempo(arr), 0);
@@ -5010,6 +5026,14 @@ export default function NaylaCore() {
 
 
 if (!session) {
+    if (!showIntro && authChecked) {
+      return <><Head><title>NAYLA STUDIO · AJNLIQ128</title></Head>
+        <StudioHome tools={MAIN_TOOLS.filter((tool:any)=>!tool.adminOnly)} guest
+          accountNotice={loginPending?'Abriendo Google…':authError||'Inicia sesión con tu cuenta de Google.'}
+          onLogin={loginWithGoogle} onMainSiteLogin={goToMainLogin}
+          onOpen={()=>{void loginWithGoogle();}}/>
+      </>;
+    }
     if (showIntro) {
       return (
         <div style={{ minHeight: '100vh', backgroundColor: '#000', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
@@ -5059,6 +5083,17 @@ if (!session) {
 
       <Head><title>NAYLA CORE</title></Head>
       <style>{editorGlobalStyles}</style>
+      {showStudioHome && <StudioHome tools={visibleMainTools} accountEmail={session?.user?.email} onAccent={setGlowColor} onSignOut={()=>signOutFirebase().then(()=>setSession(null))} onLogin={()=>{if(process.env.NEXT_PUBLIC_MAIN_SITE_URL)window.location.href=process.env.NEXT_PUBLIC_MAIN_SITE_URL;}} onContinue={()=>setShowStudioHome(false)} onOpen={(id)=>{
+        setShowStudioHome(false);
+        setDirectGpuVideo(0);
+        setStudioReturnHome(['generar','redes','play','pc'].includes(id));
+        setStudioDedicated(['boveda','resultados','buscar','herramientas','ajustes'].includes(id));
+        setMainNav(id);
+        setIsChatOpen(false);
+        setToolMessage(null);
+        if(id==='generar'||id==='diagnostico'){setIsSubPanelOpen(false);setSubTool(null);}
+        else {setIsSubPanelOpen(true);setSubTool(SUB_TOOLS[id]?.[0]?.id||null);}
+      }}/>}
 
       <header style={{
         display: isCleanMode ? 'none' : 'flex',
@@ -5078,10 +5113,12 @@ if (!session) {
         {/* LADO IZQUIERDO: LOGO NAYLA */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <img src="/assets/imagenes/Icono-intro.jpeg" alt="NAYLA" style={{ width: '36px', height: '36px', borderRadius: '10px', objectFit: 'cover' }} />
+          <button type="button" aria-label="Inicio de Nayla" className="neon-btn nav-btn" onClick={()=>{setStudioDedicated(false);setShowStudioHome(true);}} style={{padding:'7px 9px',fontSize:'0.66rem'}}>INICIO</button>
         </div>
 
         {/* LADO DERECHO: DESCARGAR Y PERFIL DE USUARIO */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', position: 'relative' }}>
+          <StudioFlame />
           {/* BOTÓN Y TRAY DE DESCARGA */}
           <div style={{ position: 'relative' }}>
             <button
@@ -5507,7 +5544,7 @@ if (!session) {
         <div className="flex-1 min-h-0 flex w-full relative overflow-hidden">
 
           {/* 1. BARRA DE HERRAMIENTAS IZQUIERDA */}
-          {!isCleanMode && (
+          {!isCleanMode && !(studioDedicated && isSubPanelOpen) && (
             <div style={{
               width: '56px',
               flexShrink: 0,
@@ -5529,6 +5566,8 @@ if (!session) {
                     className={`main-btn ${isActive ? 'active' : ''}`}
                     title={tool.nombre}
                     onClick={() => {
+                      setStudioDedicated(false);
+                      setStudioReturnHome(false);
                       if (tool.id === 'generar' || tool.id === 'diagnostico') {
                         setMainNav(tool.id);
                         setIsSubPanelOpen(false);
@@ -5554,7 +5593,7 @@ if (!session) {
           )}
 
           {/* Tocar fuera del panel lateral cancela la selección del icono Home */}
-          {isSubPanelOpen && !isCleanMode && (
+          {isSubPanelOpen && !isCleanMode && !studioDedicated && (
             <button
               type="button"
               aria-label="Cerrar panel lateral"
@@ -5582,15 +5621,15 @@ if (!session) {
           {isSubPanelOpen && !isCleanMode && (
             <div style={{
               position: 'absolute',
-              left: isCleanMode ? '12px' : '64px',
-              top: '12px',
-              bottom: '12px',
-              width: 'min(360px, calc(100vw - 100px))',
-              backgroundColor: 'var(--glass-bg)',
+              left: studioDedicated ? 0 : isCleanMode ? '12px' : '64px',
+              top: studioDedicated ? 0 : '12px',
+              bottom: studioDedicated ? 0 : '12px',
+              width: studioDedicated ? '100%' : 'min(360px, calc(100vw - 100px))',
+              backgroundColor: studioDedicated ? '#080a0d' : 'var(--glass-bg)',
               backdropFilter: 'blur(var(--glass-blur))',
               WebkitBackdropFilter: 'blur(var(--glass-blur))',
               border: '1px solid rgba(var(--glow-color-rgb), calc(var(--glow-intensity) * 0.6))',
-              borderRadius: '16px',
+              borderRadius: studioDedicated ? 0 : '16px',
               zIndex: 50,
               display: 'flex',
               flexDirection: 'column',
@@ -5608,6 +5647,7 @@ if (!session) {
                 <span style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#fff', letterSpacing: '1px' }}>
                   {mainNav.toUpperCase()}
                 </span>
+                {studioDedicated && <div style={{marginLeft:'auto',display:'flex',alignItems:'center',gap:10}}><button type='button' className='neon-btn nav-btn' onClick={()=>{setStudioDedicated(false);setShowStudioHome(true);setIsSubPanelOpen(false);setSubTool(null);}}>ATRÁS</button><StudioFlame/></div>}
               </div>
 
               {/* Sub-herramientas (Cuadrícula Tipo App) */}
@@ -5835,24 +5875,7 @@ if (!session) {
                                 }}
                               />
                             ))}
-                            <div style={{ position: 'relative', width: '28px', height: '28px', borderRadius: '50%', overflow: 'hidden', border: '1px solid #555', cursor: 'pointer' }}>
-                              <input
-                                type="color"
-                                value={glowColor}
-                                onChange={(e) => setGlowColor(e.target.value)}
-                                style={{
-                                  position: 'absolute',
-                                  top: '-50%',
-                                  left: '-50%',
-                                  width: '200%',
-                                  height: '200%',
-                                  cursor: 'pointer',
-                                  border: 'none',
-                                  padding: 0
-                                }}
-                                title="Seleccionar color personalizado"
-                              />
-                            </div>
+<input aria-label="Color hexadecimal" key={glowColor} defaultValue={glowColor} maxLength={7} style={{width:88,background:"#111",color:"#fff",border:"1px solid #ffffff35",borderRadius:8,padding:7}} onBlur={e=>{const v=e.currentTarget.value;if(/^#[0-9a-f]{6}$/i.test(v))setGlowColor(v);else e.currentTarget.value=glowColor;}}/>
                           </div>
                         </div>
 
@@ -6077,27 +6100,9 @@ if (!session) {
                       </div>
                     )}
                     {subTool === 'supervisor' && (
-                      <div>
-                        <p style={{ fontSize: '0.75rem', color: '#fff', fontWeight: 'bold', marginBottom: '0.5rem' }}>SUPERVISOR IA</p>
-                        <textarea value={iaPrompt} onChange={(e) => setIaPrompt(e.target.value)} placeholder="Describe la edición..." style={{ width: '100%', height: '70px', backgroundColor: '#0a0a0a', border: '1px solid #262626', borderRadius: '8px', color: '#00ffcc', padding: '8px', fontFamily: 'monospace', outline: 'none', marginBottom: '0.8rem', resize: 'vertical', fontSize: '0.75rem' }} />
-                        <button onClick={async () => {
-                          if (!iaPrompt) return;
-                          setIaLoading(true);
-                          try {
-                            const res = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: iaPrompt, apiKey: iaApiKey, galeria: galeriaMultimedia }) });
-                            const data = await res.json();
-                            if (data.error) throw new Error(data.error);
-                            const NaylaEngine = getEngineContext();
-                            const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
-                            const execute = new AsyncFunction('NaylaEngine', data.code);
-                            await execute(NaylaEngine);
-                            showAlert('Ejecución IA finalizada');
-                          } catch (err: any) { showAlert("Error: " + err.message); }
-                          finally { setIaLoading(false); }
-                        }} disabled={iaLoading} className="neon-btn nav-btn" style={{ width: '100%', backgroundColor: '#fff', color: '#000', fontWeight: 'bold' }}>
-                          {iaLoading ? 'PROCESANDO...' : 'GENERAR Y EJECUTAR 🤖'}
-                        </button>
-                      </div>
+                      <NaturalEditWorkbench timeline={lineaDeTiempo}
+                        onApply={(next)=>{setLineaDeTiempo(next);void Promise.resolve(sincronizarLineaDeTiempo(next)).catch(()=>showAlert('No se pudo sincronizar el cambio; revisa el proyecto.'));}}
+                        onAskNayla={(message)=>{setChatInput(message);setIsChatOpen(true);}}/>
                     )}
                   </div>
                 ) : mainNav === 'redes' ? (
@@ -6278,6 +6283,7 @@ if (!session) {
                   await agregarAlTimeline(media, { preventDuplicate: true });
                   showAlert('Resultado añadido a la Bóveda y a la línea de tiempo.');
                   setMainNav('boveda');
+                  setStudioDedicated(false);
                   setIsSubPanelOpen(false);
                   setSubTool(null);
                 }}
@@ -6300,7 +6306,8 @@ if (!session) {
                     setModelo3dActivoId(asset.id);
                   },
                 }}
-                onClose={() => { setDirectGpuVideo(0); setMainNav('boveda'); setIsSubPanelOpen(false); setSubTool(null); }}
+                onHome={() => { setDirectGpuVideo(0); setMainNav('boveda'); setIsSubPanelOpen(false); setSubTool(null); setShowStudioHome(true); }}
+                onClose={() => { setDirectGpuVideo(0); setMainNav('boveda'); setIsSubPanelOpen(false); setSubTool(null); if(studioReturnHome)setShowStudioHome(true); }}
               />
             )}
             <DiagnosticsClientReporter session={session} />
@@ -6516,13 +6523,15 @@ if (!session) {
               <span style={{ color: '#c4c4c4', fontSize: '0.68rem', fontFamily: 'monospace', minWidth: '54px' }}>
                 {formatPlaybackClock(playbackTotalSeconds)}
               </span>
+              {!isCleanMode && (lineaDeTiempo.length>0 || threeRenderScenes.length>0 || vectorAnimations.length>0 || skiaGraphics.length>0) && <button type="button" className="neon-btn" aria-label="Vista previa compuesta" onClick={(e)=>{e.stopPropagation();playerRef.current?.pause();setIsPlaying(false);setCompositionPreviewOpen(true);}}>VISTA COMPUESTA</button>}
+
             </div>
           </div>
         </div>
 
         {/* SECCIÓN INFERIOR: LÍNEA DE TIEMPO Y TRACKS */}
         <div style={{
-          display: (isCleanMode || mainNav === '3d') ? 'none' : 'flex',
+          display: (isCleanMode || mainNav === '3d' || (studioDedicated && isSubPanelOpen)) ? 'none' : 'flex',
           height: '76px',
           flexShrink: 0,
           backgroundColor: '#050505',
@@ -6680,6 +6689,7 @@ if (!session) {
           onClose={() => {
             setIsSubPanelOpen(false);
             setSubTool(null);
+            if(studioReturnHome)setShowStudioHome(true);
           }}
         />
       )}
@@ -6690,6 +6700,7 @@ if (!session) {
           onClose={() => {
             setIsSubPanelOpen(false);
             setSubTool(null);
+            if(studioReturnHome)setShowStudioHome(true);
           }}
         />
       )}
@@ -6700,10 +6711,12 @@ if (!session) {
           onClose={() => {
             setIsSubPanelOpen(false);
             setSubTool(null);
+            if(studioReturnHome)setShowStudioHome(true);
           }}
         />
       )}
 
+      {compositionPreviewOpen && <EditorCompositionPreview input={{timeline:lineaDeTiempo,subtitles:subtitulos,titles:motionTitles,threeScenes:threeRenderScenes,vectorAnimations,skiaGraphics,logos,canvasRatio,settings:globalSettings}} quality={calidadExportacion} onClose={closeCompositionPreview}/>}
       {pendingRenderQualityChoice && (
         <div style={{
           position: 'fixed',

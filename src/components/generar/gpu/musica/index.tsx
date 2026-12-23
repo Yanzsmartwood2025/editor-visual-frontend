@@ -1,3 +1,5 @@
+import PrivateMediaDownload from '../../PrivateMediaDownload';
+import AudioAppWorkbench from '../../audio-apps/AudioAppWorkbench';
 import { useEffect, useRef, useState } from 'react';
 import { firebaseHeaders } from '../../../../lib/apiClient';
 import type { GenerarMediaItem, GenerarModuleProps } from '../../types';
@@ -327,6 +329,7 @@ export default function GpuMusicaModule({ context }: GenerarModuleProps) {
                 <span>BÓVEDA PRIVADA</span>
               </div>
               <div className="generar-action-row">
+                <PrivateMediaDownload session={context.session} item={result}/>
                 <button
                   type="button"
                   className="generar-primary-action glass-glow-button"
@@ -338,6 +341,7 @@ export default function GpuMusicaModule({ context }: GenerarModuleProps) {
             </div>
           )}
         </div>
+        <details className="generar-glass-panel"><summary>ACE-Step · Herramientas adicionales en preparación</summary><AudioAppWorkbench context={context} kind="music"/></details>
       </div>
     </section>
   );

@@ -1,3 +1,5 @@
+import PlayCatalog from './generar/PlayCatalog';
+import StudioFlame from './generar/StudioFlame';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { firebaseHeaders } from '../lib/apiClient';
 import type { FirebaseSession } from '../lib/firebaseClient';
@@ -146,6 +148,7 @@ export default function NaylaPlay({
           >
             {loading ? 'BUSCANDO…' : 'ACTUALIZAR'}
           </button>
+          <StudioFlame />
           <button
             type="button"
             aria-label="Cerrar Nayla Play"
@@ -175,6 +178,7 @@ export default function NaylaPlay({
         }}
       >
         <div style={{ width: 'min(980px, 100%)', margin: '0 auto' }}>
+          <PlayCatalog />
           <div
             style={{
               border: '1px solid #2b2b2b',

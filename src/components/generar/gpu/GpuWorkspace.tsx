@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from 'react';
 import { firebaseHeaders } from '../../../lib/apiClient';
 import { getGpuResumePresentation } from '../../../lib/gpu/gpuResumePresentation';
 import GenerarIcon from '../GenerarIcon';
+import GpuFactoryCatalog from './GpuFactoryCatalog';
 import type { GenerarModule, GenerarModuleContext, GenerarModuleProps } from '../types';
 
 const modules: Record<GenerarModule, React.LazyExoticComponent<React.ComponentType<any>>> = {
@@ -129,6 +130,7 @@ export default function GpuWorkspace({
   if (!activeModule) {
     return (
       <div className="generar-module-grid">
+        {context.session?.accessToken && <GpuFactoryCatalog session={context.session} />}
         {context.session?.accessToken && <GpuResumeCard session={context.session} onReturn={() => onModule('3d')} />}
         {moduleMeta.map((item) => (
           <button

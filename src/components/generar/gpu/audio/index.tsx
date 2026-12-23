@@ -1,2 +1,3 @@
-import ModulePlaceholder from '../../ModulePlaceholder';
-export default function GpuAudioModule(){return <ModulePlaceholder engine="gpu" module="audio" />;}
+import AudioAppWorkbench from '../../audio-apps/AudioAppWorkbench';
+import type {GenerarModuleProps} from '../../types';
+export default function GpuAudioModule({context}:GenerarModuleProps){return <AudioAppWorkbench context={context} kind="gpu"/>;}

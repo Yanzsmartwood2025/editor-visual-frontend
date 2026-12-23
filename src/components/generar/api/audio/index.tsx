@@ -1,3 +1,4 @@
+import AudioAppWorkbench from '../../audio-apps/AudioAppWorkbench';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { firebaseHeaders } from '../../../../lib/apiClient';
 import { signOutFirebase } from '../../../../lib/firebaseClient';
@@ -1703,6 +1704,7 @@ export default function ApiAudioModule({ context }: GenerarModuleProps) {
             </div>
           ) : null}
 
+          {page === 'home' ? <details className="generar-glass-panel"><summary>APLICACIONES DE AUDIO · PREPARACIÓN</summary><AudioAppWorkbench context={context} kind="api"/></details> : null}
           {page === 'voices' ? renderVoiceLibrary() : null}
           {page !== 'home' && page !== 'voices' ? renderToolPage() : null}
         </main>

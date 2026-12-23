@@ -1,7 +1,13 @@
 import { Suspense, lazy, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { FirebaseSession } from '../../lib/firebaseClient';
-import GenerarIcon from './GenerarIcon';
+import EngineCarousel,{CategoryArt} from './EngineCarousel';
+import StudioLaunch,{useStudioLaunch} from './StudioLaunch';
+import StudioGroupLogo from './StudioGroupLogo';
+import StudioTypography from './StudioTypography';
+import StudioNaylaLogo from './StudioNaylaLogo';
+import StudioControlStyles from './StudioControlStyles';
+import StudioPreferences from './StudioPreferences';
 import GenerarStyles from './GenerarStyles';
 import { ModuleBreaker } from './ModuleBreaker';
 import type {
@@ -14,9 +20,12 @@ import type {
 
 const ApiWorkspace = lazy(() => import('./api/ApiWorkspace'));
 const GpuWorkspace = lazy(() => import('./gpu/GpuWorkspace'));
+const CpuWorkspace = lazy(() => import('./cpu/CpuWorkspace'));
+type StudioEngine = GenerarEngine | 'cpu';
 
 type Props = {
   onClose: () => void;
+  onHome?:()=>void;
   initialGpuVideo?: boolean;
   session: FirebaseSession | null;
   projectId: string | null;
@@ -29,6 +38,7 @@ type Props = {
 
 export default function GenerarWorkspace({
   onClose,
+  onHome,
   initialGpuVideo = false,
   session,
   projectId,
@@ -38,15 +48,18 @@ export default function GenerarWorkspace({
   selectedMediaIds,
   threeDStudio,
 }: Props) {
-  const [engine, setEngine] = useState<GenerarEngine | null>(initialGpuVideo ? 'gpu' : null);
+  const [engine, setEngine] = useState<StudioEngine | null>(initialGpuVideo ? 'gpu' : null);
   const [module, setModule] = useState<GenerarModule | null>(initialGpuVideo ? 'video' : null);
+  const launch = useStudioLaunch();
+  const openModule = (next:GenerarModule|null) => {if(!next){setModule(null);return;}launch.open({title:({imagen:'Imagen',video:'Video',audio:'Audio',musica:'Música','3d':'3D'})[next],subtitle:engine?.toUpperCase(),icon:<CategoryArt name={next}/>},()=>setModule(next));};
 
-  const chooseEngine = (next: GenerarEngine) => {
-    setModule(null);
+  const chooseEngine = (next: StudioEngine, initialModule?: GenerarModule) => {
+    setModule(initialModule || null);
     setEngine(next);
   };
 
   const goBack = () => {
+    if (module) {setModule(null);return;}
     if (engine) {
       setModule(null);
       setEngine(null);
@@ -72,9 +85,9 @@ export default function GenerarWorkspace({
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div className="generar-workspace" data-nayla-isolate={videoStudio ? "" : undefined} data-no-edge-swipe role="dialog" aria-modal="true" aria-label={videoStudio ? "Nayla Video Studio" : "Generar"}>
-      <GenerarStyles />
+      <GenerarStyles /><StudioControlStyles/>
 
-      {!immersiveAudio ? <header className="generar-header">
+      <header className="generar-header" style={immersiveAudio?{height:48,flexBasis:48}:undefined}>
         <button
           type="button"
           className="generar-icon-button glass-glow-button"
@@ -87,10 +100,12 @@ export default function GenerarWorkspace({
         </button>
 
         <div className="generar-header-copy">
-          <small>GENERAR</small>
-          <strong>{videoStudio ? 'VIDEO STUDIO' : engine ? (engine === 'api' ? 'NAYLA CLOUD' : 'NAYLA COMPUTE') : 'MOTORES'}</strong>
+          <div style={{display:"flex",alignItems:"center",gap:8}}><StudioNaylaLogo width={72}/><StudioGroupLogo width={72}/></div>
+          <strong>{videoStudio ? 'VIDEO STUDIO' : immersiveAudio ? 'NAYLA AUDIO' : engine ? (engine === 'api' ? 'NAYLA CLOUD' : engine === 'cpu' ? 'NAYLA CPU' : 'NAYLA COMPUTE') : 'MOTORES'}</strong>
         </div>
 
+        {onHome&&<button className="generar-icon-button glass-glow-button" aria-label="Inicio" type="button" onClick={onHome}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><path d="m3 10 9-7 9 7v11h-7v-7h-4v7H3z"/></svg></button>}
+        <StudioPreferences accountEmail={session?.user?.email}/>
         <button
           type="button"
           className="generar-icon-button glass-glow-button"
@@ -101,30 +116,10 @@ export default function GenerarWorkspace({
             <path d="M6 6l12 12M18 6 6 18" />
           </svg>
         </button>
-      </header> : null}
+      </header>
 
       {!engine ? (
-        <main className="generar-engine-grid generar-choice-grid">
-          <button
-            type="button"
-            className="generar-choice-card glass-glow-button"
-            onClick={() => chooseEngine('api')}
-          >
-            <span className="generar-choice-icon"><GenerarIcon name="api" /></span>
-            <strong>API</strong>
-            <span>Servicios conectados de Nayla Cloud</span>
-          </button>
-
-          <button
-            type="button"
-            className="generar-choice-card glass-glow-button"
-            onClick={() => chooseEngine('gpu')}
-          >
-            <span className="generar-choice-icon"><GenerarIcon name="gpu" /></span>
-            <strong>GPU</strong>
-            <span>Procesamiento dedicado de Nayla Compute</span>
-          </button>
-        </main>
+        <EngineCarousel onSelect={chooseEngine} catalogMode="integrated" session={session} />
       ) : (
         <Suspense fallback={<div className="generar-loading">Cargando módulo…</div>}>
           <ModuleBreaker
@@ -133,13 +128,16 @@ export default function GenerarWorkspace({
             onReset={() => setModule(null)}
           >
             {engine === 'api' ? (
-              <ApiWorkspace activeModule={module} onModule={setModule} context={context} />
+              <ApiWorkspace activeModule={module} onModule={openModule} context={context} />
+            ) : engine === 'cpu' ? (
+              <CpuWorkspace activeModule={module} onModule={openModule} context={context} />
             ) : (
-              <GpuWorkspace activeModule={module} onModule={setModule} context={context} />
+              <GpuWorkspace activeModule={module} onModule={openModule} context={context} />
             )}
           </ModuleBreaker>
         </Suspense>
       )}
+      <StudioLaunch info={launch.intro} onCancel={launch.cancel}/><StudioTypography/>
     </div>, document.body
   );
 }

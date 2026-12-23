@@ -1,3 +1,4 @@
+import StudioFlame from './generar/StudioFlame';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { firebaseHeaders } from '../lib/apiClient';
 import ConcertGpuPanel from './ConcertGpuPanel';
@@ -633,6 +634,7 @@ export default function NaylaPc({
           >
             {loading ? 'COTIZANDO…' : 'ACTUALIZAR'}
           </button>
+          <StudioFlame />
           <button
             type="button"
             aria-label="Cerrar Nayla PC"

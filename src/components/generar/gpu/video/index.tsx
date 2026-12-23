@@ -1,3 +1,5 @@
+import StudioSelect from '../../StudioSelect';
+import VisualAppDraft from '../../VisualAppDraft';
 import GpuSessionClock from "./GpuSessionClock";
 import { useMemo, useRef, useState } from "react";
 import type { GenerarMediaItem, GenerarModuleProps } from "../../types";
@@ -213,7 +215,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 >
                   O ELEGIR DE LA BÓVEDA
                 </label>
-                <select
+                <StudioSelect
                   id="gpu-video-source"
                   disabled={frozen}
                   value={source?.id || ""}
@@ -227,7 +229,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                       {item.etiqueta} · {item.nombre}
                     </option>
                   ))}
-                </select>
+                </StudioSelect>
               </>
             )}
             {isSinging && <div className="gpu-video-audio">
@@ -242,13 +244,13 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 {uploading === "audio" ? `SUBIENDO ${Math.round(progress)}%` : "SUBIR MP3"}
               </button>
               {!!audioFiles.length && <label>O elegir MP3 de la Bóveda
-                <select value={soundtrack?.id || ""} disabled={frozen} onChange={(event) => {
+                <StudioSelect value={soundtrack?.id || ""} disabled={frozen} onChange={(event) => {
                   setAudioId(event.target.value);
                   work.clearQuote();
                 }}>
                   <option value="">Selecciona el MP3</option>
                   {audioFiles.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
-                </select>
+                </StudioSelect>
               </label>}
               {soundtrack && <audio controls preload="none" src={soundtrack.url} aria-label="Escuchar MP3 seleccionado" />}
               <small>MP3 hasta 20 MB. Se utiliza desde el inicio; elige un archivo con voz desde el primer segundo.</small>
@@ -271,7 +273,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
             <div className="gpu-video-fields">
               <label>
                 Formato
-                <select
+                <StudioSelect
                   disabled={frozen}
                   value={options.orientation}
                   onChange={(e) =>
@@ -283,11 +285,11 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 >
                   <option value="portrait">Vertical · {isSinging ? "480 × 832" : "704 × 1280"}</option>
                   <option value="landscape">Horizontal · {isSinging ? "832 × 480" : "1280 × 704"}</option>
-                </select>
+                </StudioSelect>
               </label>
               <label>
                 Duración
-                <select
+                <StudioSelect
                   disabled={frozen}
                   value={options.duration}
                   onChange={(e) =>
@@ -296,11 +298,11 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 >
                   <option value={3}>3 segundos</option>
                   <option value={5}>5 segundos</option>
-                </select>
+                </StudioSelect>
               </label>
               <label>
                 Calidad
-                <select
+                <StudioSelect
                   disabled={frozen}
                   value={options.steps}
                   onChange={(e) =>
@@ -309,11 +311,11 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                 >
                   <option value={30}>Rápida</option>
                   <option value={50}>Alta</option>
-                </select>
+                </StudioSelect>
               </label>
               {!isSinging && <label>
                 Movimiento de cámara
-                <select disabled={frozen} value={camera} onChange={(event) => {
+                <StudioSelect disabled={frozen} value={camera} onChange={(event) => {
                   setCamera(event.target.value as keyof typeof cameraDirections);
                   work.clearQuote();
                 }}>
@@ -321,7 +323,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   <option value="push">Acercamiento lento</option>
                   <option value="lateral">Desplazamiento lateral</option>
                   <option value="free">Según el prompt</option>
-                </select>
+                </StudioSelect>
               </label>}
             </div>
             <small>{isSinging
@@ -331,7 +333,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
               <summary>Opciones avanzadas</summary>
               <label>
                 Encuadre
-                <select
+                <StudioSelect
                   disabled={frozen}
                   value={options.fit}
                   onChange={(e) =>
@@ -344,7 +346,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
                   <option value="cover">
                     Llenar pantalla · recorte central
                   </option>
-                </select>
+                </StudioSelect>
               </label>
 
               {!isSinging && <label>
@@ -659,6 +661,7 @@ export default function GpuVideoModule({ context }: GenerarModuleProps) {
             )}
           </div>
         )}
+        <details className="generar-glass-panel" style={{gridColumn:"1 / -1"}}><summary>SkyReels V3 · Aplicaciones experimentales</summary><VisualAppDraft mode="gpu-video"/></details>
       </div>
     </section>
   );
