@@ -4,12 +4,17 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(path, 'utf8');
 
 describe('GPU center contract', () => {
-  it('mounts a dedicated toolbar launcher before Settings', () => {
-    const source = read('src/components/GpuCenterLauncher.tsx');
-    expect(source).toContain('button.main-btn[title="AJUSTES"]');
-    expect(source).toContain('toolbar.insertBefore(slot, settings || null)');
-    expect(source).toContain('CENTRO GPU');
-    expect(source).toContain('activeCount');
+  it('mounts the real GPU center from its own Studio home card, not the editor toolbar', () => {
+    const tools = read('src/config/editorTools.tsx');
+    const home = read('src/components/generar/StudioHome.tsx');
+    const page = read('src/pages/index.tsx');
+    expect(tools).toContain("id: 'gpu', nombre: 'CENTRO GPU'");
+    expect(home).toContain("'Centro GPU'");
+    expect(page).toContain("studioModule==='gpu'");
+    expect(page).toContain('createPortal(<GpuCenter');
+    expect(page).toContain('contextualEditorTools.map');
+    expect(page).not.toContain('visibleMainTools.map');
+    expect(read('src/pages/_app.tsx')).not.toContain('<GpuCenterLauncher');
   });
 
   it('loads active and historical jobs for the signed-in user', () => {
@@ -44,11 +49,11 @@ describe('TripoSR full-body quality defaults', () => {
 
 describe('GPU mobile overlay', () => {
   it('renders the modal outside the editor toolbar and links directly to GPU video', () => {
-    const launcher = read('src/components/GpuCenterLauncher.tsx');
-    expect(launcher).toContain('open && session && createPortal(');
-    expect(launcher).toContain('document.body');
-    expect(launcher).toContain('nayla:open-gpu-video');
-    expect(read('src/pages/index.tsx')).toContain('initialGpuVideo={directGpuVideo > 0}');
+    const page = read('src/pages/index.tsx');
+    expect(page).toContain('createPortal(<GpuCenter');
+    expect(page).toContain('document.body');
+    expect(page).toContain('nayla:open-gpu-video');
+    expect(page).toContain('initialGpuVideo={directGpuVideo > 0}');
     expect(read('src/components/generar/GenerarWorkspace.tsx')).toContain("initialGpuVideo ? 'video' : null");
   });
   it('uses a scrollable full-viewport surface and isolates editor gestures', () => {

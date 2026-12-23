@@ -7,6 +7,8 @@ import type { EditorReview } from '../lib/naylaEditorReview';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { cleanNaylaChatText } from '../lib/naylaText';
 import Head from 'next/head';
+import {createPortal} from 'react-dom';
+import GpuCenter from '../components/GpuCenter';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { arrayMove, SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import { SortableTimelineItem } from '../components/SortableTimelineItem';
@@ -325,13 +327,15 @@ export default function NaylaCore() {
 
   const [mainNav, setMainNav] = useState<string>('boveda');
   const [showStudioHome,setShowStudioHome] = useState(true);
+  const [studioModule,setStudioModule] = useState<string>('editor');
   const [studioReturnHome,setStudioReturnHome] = useState(false);
   const [studioDedicated,setStudioDedicated] = useState(false);
   const [directGpuVideo, setDirectGpuVideo] = useState(0);
   useEffect(() => {
     const openGpuVideo = () => {
       setShowStudioHome(false);
-      setStudioReturnHome(false);
+      setStudioModule('generar');
+      setStudioReturnHome(true);
       setStudioDedicated(false);
       setDirectGpuVideo((current) => current + 1);
       setMainNav('generar');
@@ -346,13 +350,16 @@ export default function NaylaCore() {
   const [isVideoExpanded, setIsVideoExpanded] = useState<boolean>(false);
   const diagnosticsAdmin = isDiagnosticsAdmin(session?.user?.email);
   const visibleMainTools = MAIN_TOOLS.filter((tool: any) => !tool.adminOnly || diagnosticsAdmin);
+  const editorToolLabels: Record<string,string> = {editor:'Edición de clips',boveda:'Importar medios',resultados:'Exportaciones del proyecto',buscar:'Buscar recursos',herramientas:'Biblioteca y render'};
+  const contextualEditorTools = MAIN_TOOLS.filter(tool=>tool.id in editorToolLabels);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('social_callback') !== '1') return;
     setShowStudioHome(false);
-
+    setStudioModule('redes');
+    setStudioReturnHome(true);
     setMainNav('redes');
     setIsSubPanelOpen(true);
     setSubTool('social-hub');
@@ -5083,18 +5090,21 @@ if (!session) {
 
       <Head><title>NAYLA CORE</title></Head>
       <style>{editorGlobalStyles}</style>
-      {showStudioHome && <StudioHome tools={visibleMainTools} accountEmail={session?.user?.email} onAccent={setGlowColor} onSignOut={()=>signOutFirebase().then(()=>setSession(null))} onLogin={()=>{if(process.env.NEXT_PUBLIC_MAIN_SITE_URL)window.location.href=process.env.NEXT_PUBLIC_MAIN_SITE_URL;}} onContinue={()=>setShowStudioHome(false)} onOpen={(id)=>{
+      {showStudioHome && <StudioHome tools={visibleMainTools} accountEmail={session?.user?.email} onAccent={setGlowColor} onSignOut={()=>signOutFirebase().then(()=>setSession(null))} onLogin={()=>{if(process.env.NEXT_PUBLIC_MAIN_SITE_URL)window.location.href=process.env.NEXT_PUBLIC_MAIN_SITE_URL;}} onContinue={()=>{setStudioModule('editor');setMainNav('editor');setStudioDedicated(false);setIsSubPanelOpen(false);setSubTool(null);setShowStudioHome(false);}} onOpen={(id)=>{
         setShowStudioHome(false);
+        setStudioModule(id);
         setDirectGpuVideo(0);
         setStudioReturnHome(['generar','redes','play','pc'].includes(id));
         setStudioDedicated(['boveda','resultados','buscar','herramientas','ajustes'].includes(id));
         setMainNav(id);
         setIsChatOpen(false);
         setToolMessage(null);
-        if(id==='generar'||id==='diagnostico'){setIsSubPanelOpen(false);setSubTool(null);}
+        if(['editor','generar','diagnostico','gpu'].includes(id)){setIsSubPanelOpen(false);setSubTool(null);}
         else {setIsSubPanelOpen(true);setSubTool(SUB_TOOLS[id]?.[0]?.id||null);}
       }}/>}
 
+      {studioModule==='gpu'&&!showStudioHome&&session&&typeof document!=='undefined'&&createPortal(<GpuCenter session={session} onClose={()=>{setShowStudioHome(true);setStudioModule('editor');}} onGenerateVideo={()=>window.dispatchEvent(new CustomEvent('nayla:open-gpu-video'))}/>,document.body)}
+      <div data-testid="studio-workspace" data-studio-module={studioModule} hidden={showStudioHome||studioModule==='gpu'} style={{display:showStudioHome||studioModule==='gpu'?'none':'contents'}}>
       <header style={{
         display: isCleanMode ? 'none' : 'flex',
         borderBottom: '1px solid rgba(var(--glow-color-rgb), calc(var(--glow-intensity) * 0.35))',
@@ -5113,7 +5123,8 @@ if (!session) {
         {/* LADO IZQUIERDO: LOGO NAYLA */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <img src="/assets/imagenes/Icono-intro.jpeg" alt="NAYLA" style={{ width: '36px', height: '36px', borderRadius: '10px', objectFit: 'cover' }} />
-          <button type="button" aria-label="Inicio de Nayla" className="neon-btn nav-btn" onClick={()=>{setStudioDedicated(false);setShowStudioHome(true);}} style={{padding:'7px 9px',fontSize:'0.66rem'}}>INICIO</button>
+          <button type="button" aria-label="Inicio de Nayla" className="neon-btn nav-btn" onClick={()=>{setStudioDedicated(false);setIsSubPanelOpen(false);setSubTool(null);setShowStudioHome(true);}} style={{padding:'7px 9px',fontSize:'0.66rem'}}>INICIO</button>
+          {studioModule==='editor'&&<span style={{fontSize:'0.75rem',fontWeight:800,letterSpacing:'.075em'}}>EDITOR</span>}
         </div>
 
         {/* LADO DERECHO: DESCARGAR Y PERFIL DE USUARIO */}
@@ -5544,8 +5555,8 @@ if (!session) {
         <div className="flex-1 min-h-0 flex w-full relative overflow-hidden">
 
           {/* 1. BARRA DE HERRAMIENTAS IZQUIERDA */}
-          {!isCleanMode && !(studioDedicated && isSubPanelOpen) && (
-            <div style={{
+          {!isCleanMode && studioModule==='editor' && !(studioDedicated && isSubPanelOpen) && (
+            <div data-testid="editor-tools" role="toolbar" aria-label="Herramientas del editor" style={{
               width: '56px',
               flexShrink: 0,
               backgroundColor: '#050505',
@@ -5558,29 +5569,23 @@ if (!session) {
               zIndex: 40,
               overflowY: 'auto'
             }}>
-              {visibleMainTools.map((tool) => {
+              {contextualEditorTools.map((tool) => {
                 const isActive = mainNav === tool.id && isSubPanelOpen;
                 return (
                   <button
                     key={tool.id}
                     className={`main-btn ${isActive ? 'active' : ''}`}
-                    title={tool.nombre}
+                    title={editorToolLabels[tool.id]}
+                    aria-label={editorToolLabels[tool.id]}
                     onClick={() => {
                       setStudioDedicated(false);
                       setStudioReturnHome(false);
-                      if (tool.id === 'generar' || tool.id === 'diagnostico') {
-                        setMainNav(tool.id);
-                        setIsSubPanelOpen(false);
-                        setSubTool(null);
-                        setToolMessage(null);
-                        return;
-                      }
                       if (mainNav === tool.id && isSubPanelOpen) {
                         setIsSubPanelOpen(false);
                       } else {
                         setMainNav(tool.id);
                         setIsSubPanelOpen(true);
-                        setSubTool(SUB_TOOLS[tool.id]?.[0]?.id || null);
+                        setSubTool(tool.id==='editor'?null:SUB_TOOLS[tool.id]?.[0]?.id || null);
                         setToolMessage(null);
                       }
                     }}
@@ -5593,7 +5598,7 @@ if (!session) {
           )}
 
           {/* Tocar fuera del panel lateral cancela la selección del icono Home */}
-          {isSubPanelOpen && !isCleanMode && !studioDedicated && (
+          {isSubPanelOpen && !isCleanMode && !studioDedicated && studioModule==='editor' && (
             <button
               type="button"
               aria-label="Cerrar panel lateral"
@@ -6283,6 +6288,7 @@ if (!session) {
                   await agregarAlTimeline(media, { preventDuplicate: true });
                   showAlert('Resultado añadido a la Bóveda y a la línea de tiempo.');
                   setMainNav('boveda');
+                  setStudioModule('editor');
                   setStudioDedicated(false);
                   setIsSubPanelOpen(false);
                   setSubTool(null);
@@ -6314,11 +6320,11 @@ if (!session) {
             {mainNav === 'diagnostico' && diagnosticsAdmin && session && (
               <DiagnosticsWorkspace
                 session={session}
-                onClose={() => { setMainNav('boveda'); setIsSubPanelOpen(false); setSubTool(null); }}
+                onClose={() => { setMainNav('boveda'); setIsSubPanelOpen(false); setSubTool(null); setShowStudioHome(true); }}
               />
             )}
             {/* BOTÓN FLOTANTE DE NAYLA */}
-            {!isCleanMode && (
+            {!isCleanMode && studioModule==='editor' && (
               <button
                 aria-label="Abrir Nayla"
                 onClick={(e) => {
@@ -6531,7 +6537,7 @@ if (!session) {
 
         {/* SECCIÓN INFERIOR: LÍNEA DE TIEMPO Y TRACKS */}
         <div style={{
-          display: (isCleanMode || mainNav === '3d' || (studioDedicated && isSubPanelOpen)) ? 'none' : 'flex',
+          display: (isCleanMode || studioModule!=='editor' || mainNav === '3d' || (studioDedicated && isSubPanelOpen)) ? 'none' : 'flex',
           height: '76px',
           flexShrink: 0,
           backgroundColor: '#050505',
@@ -8248,6 +8254,7 @@ if (!session) {
         </div>
       )}
 
+      </div>{/* workspace: hidden while the main menu is active */}
     </div>
   );
 }

@@ -18,10 +18,11 @@ const INFO:Record<string,[string,string,string,string,string,string]> = {
  redes:['Redes sociales','Social media','Organiza tus publicaciones','Organize your posts','SISTEMA','SYSTEM'],
  play:['Nayla Play','Nayla Play','Tu espacio de juegos','Your gaming space','EXPERIENCIAS','EXPERIENCES'],
  pc:['Nayla PC','Nayla PC','Tu escritorio remoto','Your remote desktop','EXPERIENCIAS','EXPERIENCES'],
+ gpu:['Centro GPU','GPU Center','Tarjetas, sesiones, historial y consumo','Cards, sessions, history and usage','SISTEMA','SYSTEM'],
  ajustes:['Ajustes','Settings','Preferencias, cuenta y configuración','Preferences, account and configuration','SISTEMA','SYSTEM'],
  diagnostico:['Diagnóstico','Diagnostics','Revisión técnica de administración','Technical administration review','SISTEMA','SYSTEM']
 };
-const order=['generar','editor','boveda','resultados','buscar','play','pc','herramientas','redes','ajustes','diagnostico'];
+const order=['generar','editor','boveda','resultados','buscar','play','pc','gpu','herramientas','redes','ajustes','diagnostico'];
 export default function StudioHome({guest,onMainSiteLogin,tools,onOpen,onContinue,accountEmail,accountNotice,onLogin,onSignOut,onAccent}:Props){
  const {prefs,animate}=useStudioPreferences();const l=prefs.language,T=(es:string,en:string)=>tr(l,es,en);
  const list=order.map(id=>tools.find(t=>t.id===id)).filter((t):t is Tool=>!!t);
