@@ -18,3 +18,6 @@
 4. Que el cierre automático destruya exactamente la instancia alquilada y retire rutas temporales. No gastar en otra prueba sin haber validado arranque y control.
 
 Referencias: https://docs.selkies.io/latest/settings/ y https://developers.cloudflare.com/realtime/turn/. Utilizar TURN de Cloudflare con credenciales efímeras solo después de verificar compatibilidad, no confundir señalización HTTPS con relé de media.
+
+## Medición real de Selkies en Android (24 dic., 02:20 Quito)
+Captura de estadísticas proporcionada por el propietario: peer connected (prflx), H.264 1280×720, codificador hardware nvh264enc, 59 fps, video latency 295 ms, bitrate de video 0,25 Mbps y ancho de banda disponible 0,41 Mbps; audio Opus 125,04 kbps con latencia 504 ms (no confirma audio audible). 6138 paquetes recibidos y 59 perdidos. Son lecturas puntuales, no latencia extremo a extremo de control. El menú legacy no muestra los controles de teclado virtual de la interfaz actual; el usuario reportó que no pudo activar el teclado. No completar una prueba de juego basándose en estos datos. Próxima sesión: cliente táctil actualizado o controles AJN independientes, SSH funcional antes del alquiler, verificar audio, medir en una región cercana y conservar modo concierto sin mandos. No cambiar de máquina mientras se compara la conexión actual.
