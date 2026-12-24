@@ -20,64 +20,73 @@ with open(sys.argv[1],'w') as f:
     f.write('export default '+json.dumps(dict(pin=sys.argv[2],token=sys.argv[3],expires=int(sys.argv[4])))+';')
 PY
 cat > "$ROOT/control.py" <<'PY'
-import asyncio,json,os,sys,time,hmac,subprocess
-import websockets
+import json,sys,time,hmac,subprocess,threading
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 HOST,TOKEN,EXP=sys.argv[1],sys.argv[2],int(sys.argv[3])
+ORIGIN='https://'+HOST
 KEYS={'w':'w','a':'a','s':'s','d':'d','run':'Shift_L','interact':'space','reload':'r','inventory':'Tab','pause':'Escape','map':'m','back':'BackSpace'}
 BUTTONS={'aim':'3','fire':'1'}
-active=None
+lock=threading.RLock()
+keys=set();buttons=set();client=None;seq=-1;seen=0
 def xd(*args):
     subprocess.run(['xdotool',*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2,check=False)
-async def handler(ws,path):
-    global active
-    keys=set(); buttons=set()
-    try:
-        if path!='/control' or time.time()>=EXP or active is not None:
-            await ws.close(1008,'Unavailable'); return
-        data=json.loads(await asyncio.wait_for(ws.recv(),5))
-        if not isinstance(data,dict) or not hmac.compare_digest(str(data.get('token','')),TOKEN):
-            await ws.close(1008,'Unauthorized'); return
-        if active is not None:
-            await ws.close(1008,'Busy'); return
-        active=ws
-        await ws.send(json.dumps({'type':'ready','expires':EXP}))
-        while time.time()<EXP:
-            try: raw=await asyncio.wait_for(ws.recv(),min(6,max(.1,EXP-time.time())))
-            except asyncio.TimeoutError:
-                for k in keys: xd('keyup',KEYS[k])
-                for b in buttons: xd('mouseup',BUTTONS[b])
-                keys.clear();buttons.clear();continue
-            p=json.loads(raw)
-            if not isinstance(p,dict): continue
-            kind=p.get('type')
-            if kind=='keys':
-                wanted=set(x for x in p.get('keys',[]) if x in KEYS)
-                for k in keys-wanted: xd('keyup',KEYS[k])
-                for k in wanted-keys: xd('keydown',KEYS[k])
-                keys=wanted
-            elif kind=='buttons':
-                wanted=set(x for x in p.get('buttons',[]) if x in BUTTONS)
-                for b in buttons-wanted: xd('mouseup',BUTTONS[b])
-                for b in wanted-buttons: xd('mousedown',BUTTONS[b])
-                buttons=wanted
-            elif kind=='look':
-                dx=max(-40,min(40,int(p.get('dx',0))))
-                dy=max(-40,min(40,int(p.get('dy',0))))
-                if dx or dy: xd('mousemove_relative','--',str(dx),str(dy))
-            elif kind=='release':
-                for k in keys: xd('keyup',KEYS[k])
-                for b in buttons: xd('mouseup',BUTTONS[b])
-                keys.clear();buttons.clear()
-        await ws.close(1000,'Session expired')
-    except (asyncio.TimeoutError,websockets.ConnectionClosed,ValueError,TypeError,subprocess.TimeoutExpired): pass
-    finally:
-        for k in keys: xd('keyup',KEYS[k])
-        for b in buttons: xd('mouseup',BUTTONS[b])
-        if active is ws: active=None
-async def main():
-    async with websockets.serve(handler,'127.0.0.1',6081,origins=['https://'+HOST],max_size=2048,max_queue=8,ping_interval=15,ping_timeout=10):
-        await asyncio.sleep(max(0,EXP-time.time()))
-asyncio.run(main())
+def release():
+    global keys,buttons
+    for k in keys: xd('keyup',KEYS[k])
+    for b in buttons: xd('mouseup',BUTTONS[b])
+    keys=set();buttons=set()
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*_): pass
+    def response(self,status,kind):
+        data=json.dumps({'status':kind,'expires':EXP}).encode()
+        self.send_response(status); self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+    def do_GET(self):
+        self.response(200,'ready' if time.time()<EXP else 'expired')
+    def do_POST(self):
+        global keys,buttons,client,seq,seen
+        try:
+            if self.path!='/control' or self.headers.get('Origin')!=ORIGIN:return self.response(403,'origin')
+            if time.time()>=EXP:return self.response(410,'expired')
+            size=int(self.headers.get('Content-Length',0))
+            if not 0<size<=2048:return self.response(400,'payload')
+            p=json.loads(self.rfile.read(size))
+            if not isinstance(p,dict) or not hmac.compare_digest(str(p.get('token','')),TOKEN):return self.response(403,'unauthorized')
+            ident=str(p.get('client',''))[:80]; number=int(p.get('seq',-1))
+            if not ident or number<0:return self.response(400,'identity')
+            with lock:
+                now=time.monotonic()
+                if client!=ident:
+                    if client and now-seen<2.5:return self.response(409,'occupied')
+                    release();client=ident;seq=-1
+                if number<=seq:return self.response(200,'ready')
+                seq=number;seen=now
+                if p.get('release'):
+                    release();client=None;seq=-1;return self.response(200,'ready')
+                wanted=set(k for k in p.get('keys',[]) if k in KEYS)
+                clicked=set(b for b in p.get('buttons',[]) if b in BUTTONS)
+                for k in keys-wanted:xd('keyup',KEYS[k])
+                for b in buttons-clicked:xd('mouseup',BUTTONS[b])
+                for k in wanted-keys:xd('keydown',KEYS[k])
+                for b in clicked-buttons:xd('mousedown',BUTTONS[b])
+                keys=wanted;buttons=clicked
+                dx=max(-40,min(40,int(p.get('dx',0))));dy=max(-40,min(40,int(p.get('dy',0))))
+                if dx or dy:xd('mousemove_relative','--',str(dx),str(dy))
+            return self.response(200,'ready')
+        except (ValueError,TypeError,subprocess.TimeoutExpired,AttributeError):
+            return self.response(400,'invalid')
+def watchdog():
+    global client,seq
+    while time.time()<EXP:
+        with lock:
+            if client and time.monotonic()-seen>2.5:
+                release();client=None;seq=-1
+        time.sleep(.2)
+    with lock:release()
+    server.shutdown()
+server=ThreadingHTTPServer(('127.0.0.1',6081),Handler)
+threading.Thread(target=watchdog,daemon=True).start()
+print('CONTROL_HTTP_READY',flush=True)
+server.serve_forever()
 PY
 cat > "$ROOT/www/index.html" <<'HTML'
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"><meta name="referrer" content="no-referrer"><title>NAYLA PLAY · sesión privada</title>
@@ -95,16 +104,19 @@ rfb.scaleViewport=true;rfb.resizeSession=false;rfb.qualityLevel=7;rfb.compressio
 rfb.addEventListener('connect',()=>{videoReady=true;refresh()});
 rfb.addEventListener('disconnect',()=>{videoReady=false;refresh();release()});
 rfb.addEventListener('securityfailure',()=>{status.textContent='Error de autenticación de vídeo'});
-const ws=new WebSocket(wsScheme+'//'+location.host+'/control');
-function send(v){if(ws.readyState===1&&inputReady&&!stopped)ws.send(JSON.stringify(v))}
-function refresh(){status.textContent=videoReady&&inputReady?'CONECTADO · GPU':videoReady?'Vídeo conectado · mando pendiente':inputReady?'Mando conectado · vídeo pendiente':'Conectando…'}
-ws.onopen=()=>ws.send(JSON.stringify({token:cfg.token}));
-ws.onmessage=e=>{try{if(JSON.parse(e.data).type==='ready'){inputReady=true;refresh()}}catch{}};
-ws.onclose=()=>{inputReady=false;release();refresh();if(!stopped)status.textContent='Mando desconectado'};
-ws.onerror=()=>{status.textContent='Error de conexión del mando'};
-function updateKeys(){send({type:'keys',keys:[...new Set([...moveKeys,...heldKeys])]})}
-function updateButtons(){send({type:'buttons',buttons:[...buttons]})}
-function release(){moveKeys.clear();heldKeys.clear();buttons.clear();look={x:0,y:0};send({type:'release'});document.querySelectorAll('.held').forEach(e=>e.classList.remove('held'));document.querySelectorAll('.knob').forEach(e=>e.style.transform='')}
+const client=crypto.randomUUID();let serial=0,inputBusy=false,lastSend=0;
+const heldDirect=new Set(), XKEY={w:[119,'KeyW'],a:[97,'KeyA'],s:[115,'KeyS'],d:[100,'KeyD'],run:[0xffe1,'ShiftLeft'],interact:[32,'Space'],reload:[114,'KeyR'],inventory:[0xff09,'Tab'],pause:[0xff1b,'Escape'],map:[109,'KeyM'],back:[0xff08,'Backspace']};
+function direct(wanted){if(!videoReady)return;for(const k of [...heldDirect])if(!wanted.has(k)){rfb.sendKey(...XKEY[k],false);heldDirect.delete(k)}for(const k of wanted)if(!heldDirect.has(k)){rfb.sendKey(...XKEY[k],true);heldDirect.add(k)}}
+function refresh(){status.textContent=videoReady&&inputReady?'CONECTADO · GPU':videoReady?'Vídeo conectado · mando alternativo':inputReady?'Mando conectado · vídeo pendiente':'Conectando…'}
+function payload(release=false){return {token:cfg.token,client,seq:++serial,release,keys:[...new Set([...moveKeys,...heldKeys])],buttons:[...buttons],dx:release?0:Math.round(look.x*17),dy:release?0:Math.round(look.y*17)}}
+let revision=0,acked=-1;
+async function pump(force=false){if(stopped||inputBusy)return;const now=performance.now();if(!force&&revision===acked&&!(look.x||look.y)&&now-lastSend<450)return;inputBusy=true;const rev=revision;lastSend=now;try{
+const res=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',body:JSON.stringify(payload()),signal:AbortSignal.timeout(2200)});
+const obj=await res.json();if(!res.ok||obj.status!=='ready')throw Error(obj.status);if(!inputReady){direct(new Set());inputReady=true;refresh()}acked=rev;
+}catch(e){inputReady=false;direct(new Set([...moveKeys,...heldKeys]));refresh()}finally{inputBusy=false}}
+function updateKeys(){revision++;if(!inputReady)direct(new Set([...moveKeys,...heldKeys]));void pump(true)}
+function updateButtons(){revision++;void pump(true)}
+function release(){moveKeys.clear();heldKeys.clear();buttons.clear();look={x:0,y:0};direct(new Set());revision++;try{navigator.sendBeacon('/control',JSON.stringify(payload(true)))}catch{}document.querySelectorAll('.held').forEach(e=>e.classList.remove('held'));document.querySelectorAll('.knob').forEach(e=>e.style.transform='')}
 function stick(id,apply,reset){const el=$(id),knob=el.querySelector('.knob');let pointer=null;function update(e){const b=el.getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/(b.width*.43),y=(e.clientY-b.top-b.height/2)/(b.height*.43);const n=Math.max(1,Math.hypot(x,y));x/=n;y/=n;knob.style.transform='translate('+x*b.width*.25+'px,'+y*b.height*.25+'px)';apply(x,y)}
 el.addEventListener('pointerdown',e=>{if(pointer!==null)return;pointer=e.pointerId;el.setPointerCapture(pointer);e.preventDefault();update(e)});
 el.addEventListener('pointermove',e=>{if(e.pointerId===pointer)update(e)});
@@ -116,13 +128,19 @@ for(const btn of document.querySelectorAll('[data-key],[data-button]')){let p=nu
 btn.addEventListener('pointerdown',e=>{if(p!==null)return;p=e.pointerId;btn.setPointerCapture(p);set.add(key);btn.classList.add('held');update();e.preventDefault()});
 function stop(e){if(e.pointerId!==p)return;p=null;set.delete(key);btn.classList.remove('held');update()}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])btn.addEventListener(event,stop)}
-setInterval(()=>{if(look.x||look.y)send({type:'look',dx:Math.round(look.x*17),dy:Math.round(look.y*17)})},70);
-setInterval(()=>{if(inputReady){updateKeys();updateButtons()}},1500)
-function timer(){let n=Math.max(0,cfg.expires-Math.floor(Date.now()/1000));$('remaining').textContent=Math.floor(n/60)+':'+String(n%60).padStart(2,'0');if(!n&&!stopped){release();stopped=true;rfb.disconnect();ws.close();$('expired').style.display='grid'}}
+setInterval(()=>void pump(),70);
+function timer(){let n=Math.max(0,cfg.expires-Math.floor(Date.now()/1000));$('remaining').textContent=Math.floor(n/60)+':'+String(n%60).padStart(2,'0');if(!n&&!stopped){release();stopped=true;rfb.disconnect();$('expired').style.display='grid'}}
 timer();setInterval(timer,1000);window.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});window.addEventListener('pagehide',release);
 $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();if(screen.orientation?.lock)try{await screen.orientation.lock('landscape')}catch{}}catch{}}
 </script></body></html>
 HTML
+python3 - "$ROOT/www/index.html" "$ROOT/www/session.js" <<'PY'
+import sys
+from pathlib import Path
+html,js=map(Path,sys.argv[1:]); config=js.read_text().removeprefix('export default ')
+html.write_text(html.read_text().replace("import cfg from './session.js';",'const cfg='+config))
+js.unlink()
+PY
 # Localhost only: the external Cloudflare Access rule is required for both paths.
 # Server processes time out independently and never expose the provider token.
 timeout "$TTL" x11vnc -display "$DISPLAY" -auth guess -rfbport 5901 -localhost -forever -shared -rfbauth "$ROOT/passwd" -noxdamage -quiet >"$ROOT/vnc.log" 2>&1 &
