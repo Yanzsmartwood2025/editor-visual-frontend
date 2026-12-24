@@ -11,12 +11,12 @@ install -d -m 0700 /run/ajn-lease
 python3 - <<'PY'
 import os,pathlib,re,shlex,tempfile,base64,json,time
 p=pathlib.Path('/etc/environment')
-keys={'AJN_LEASE_PASSWORD':'selkies-password','AJN_LEASE_TUNNEL_TOKEN':'tunnel-token','AJN_LEASE_SECONDS':'hard-seconds','AJN_RTC_CONFIG_B64':'rtc-config-b64','AJN_GAME_APP_ID':'steam-app-id','AJN_RX_LIMIT_BYTES':'rx-max','AJN_TX_LIMIT_BYTES':'tx-max','AJN_VIEWPORT':'viewport'}
+keys={'AJN_LEASE_PASSWORD':'selkies-password','AJN_LEASE_TUNNEL_TOKEN':'tunnel-token','AJN_LEASE_SECONDS':'hard-seconds','AJN_RTC_CONFIG_B64':'rtc-config-b64','AJN_GAME_APP_ID':'steam-app-id','AJN_RX_LIMIT_BYTES':'rx-max','AJN_TX_LIMIT_BYTES':'tx-max','AJN_VIEWPORT':'viewport','AJN_STREAM_DEFAULT':'stream-default'}
 vals={k:os.environ.get(k,'') for k in keys}
 lines=p.read_text().splitlines(keepends=True) if p.exists() else []
 keep=[]
 for line in lines:
-    m=re.match(r'^\s*(?:export\s+)?(AJN_LEASE_PASSWORD|AJN_LEASE_TUNNEL_TOKEN|AJN_LEASE_SECONDS|AJN_RTC_CONFIG_B64|AJN_GAME_APP_ID|AJN_RX_LIMIT_BYTES|AJN_TX_LIMIT_BYTES|AJN_VIEWPORT)\s*=\s*(.*?)\s*$',line)
+    m=re.match(r'^\s*(?:export\s+)?(AJN_LEASE_PASSWORD|AJN_LEASE_TUNNEL_TOKEN|AJN_LEASE_SECONDS|AJN_RTC_CONFIG_B64|AJN_GAME_APP_ID|AJN_RX_LIMIT_BYTES|AJN_TX_LIMIT_BYTES|AJN_VIEWPORT|AJN_STREAM_DEFAULT)\s*=\s*(.*?)\s*$',line)
     if not m:
         keep.append(line); continue
     if not vals[m[1]]:
@@ -35,6 +35,10 @@ for key,minimum,maximum in [('AJN_RX_LIMIT_BYTES',1000000000,150000000000),('AJN
 vals['AJN_VIEWPORT']=vals['AJN_VIEWPORT'] or '1280x720'
 if vals['AJN_VIEWPORT'] not in {'1280x720','1600x720','1920x1080'}:
     raise SystemExit('AJN_INVALID_VIEWPORT')
+# Stable fallback: do not force WebRTC if the TURN credential could not be issued.
+vals['AJN_STREAM_DEFAULT']=vals['AJN_STREAM_DEFAULT'] or 'websockets'
+if vals['AJN_STREAM_DEFAULT'] not in {'webrtc','websockets'}:
+    raise SystemExit('AJN_INVALID_STREAM_MODE')
 try:
     cfg=json.loads(base64.b64decode(vals['AJN_RTC_CONFIG_B64'],validate=True))
     assert cfg.get('iceTransportPolicy')=='all' and isinstance(cfg.get('iceServers'),list)
@@ -60,7 +64,7 @@ if p.exists() and len(keep)!=len(lines):
     with os.fdopen(fd,'w') as f: f.writelines(keep)
     os.chown(tmp,st.st_uid,st.st_gid); os.chmod(tmp,st.st_mode & 0o777); os.replace(tmp,p)
 PY
-unset AJN_LEASE_PASSWORD AJN_LEASE_TUNNEL_TOKEN AJN_LEASE_SECONDS AJN_RTC_CONFIG_B64 AJN_GAME_APP_ID AJN_RX_LIMIT_BYTES AJN_TX_LIMIT_BYTES AJN_VIEWPORT
+unset AJN_LEASE_PASSWORD AJN_LEASE_TUNNEL_TOKEN AJN_LEASE_SECONDS AJN_RTC_CONFIG_B64 AJN_GAME_APP_ID AJN_RX_LIMIT_BYTES AJN_TX_LIMIT_BYTES AJN_VIEWPORT AJN_STREAM_DEFAULT
 # Bound guest transfer conservatively before installing packages or launching Steam.
 # Fixed hourly charges are separately bounded by provider-side cleanup.
 (
@@ -230,6 +234,9 @@ unset p
 chmod 0600 /run/ajn-play-admin.netrc
 # Launch the new Selkies isolated desktop rather than modifying the legacy server.
 # Keep loopback + authentication; do not expose raw service even if tunnel fails.
+streamfile=/run/ajn-lease/stream-default
+[[ -f "$streamfile" && $(stat -c %a "$streamfile") == 600 && $(stat -c %u "$streamfile") == 0 ]] || { echo AJN_STREAM_CONTROL_MISSING; exit 1; }
+streammode=$(cat "$streamfile"); [[ "$streammode" == webrtc || "$streammode" == websockets ]] || exit 1
 viewportfile=/run/ajn-lease/viewport
 [[ -f "$viewportfile" && $(stat -c %a "$viewportfile") == 600 && $(stat -c %u "$viewportfile") == 0 ]] || { echo AJN_VIEWPORT_CONTROL_MISSING; exit 1; }
 viewport=$(cat "$viewportfile")
@@ -237,12 +244,12 @@ case "$viewport" in
   1280x720|1600x720|1920x1080) width=${viewport%x*}; height=${viewport#*x};;
   *) echo AJN_INVALID_VIEWPORT; exit 1;;
 esac
-printf 'AJN_VIEWPORT_SELECTED=%sx%s\n' "$width" "$height"
+printf 'AJN_VIEWPORT_SELECTED=%sx%s STREAM_DEFAULT=%s\n' "$width" "$height" "$streammode"
 runuser -u ajnplay -- env HOME=/home/ajnplay PATH=/usr/bin:/bin:/usr/local/bin \
  timeout --kill-after=10 "$lease" "$bin" session --session "$probe" --wayland-session "$probe" \
   --runtime-dir=/run/ajn-play/session --wayland=true --wm=true --desktop=false \
   --session-switch=false --wm-menus=false --wm-keybinds=false \
-  --addr=127.0.0.1 --port=18081 --mode=webrtc --enable-dual-mode=true --encoder=h264enc \
+  --addr=127.0.0.1 --port=18081 --mode="$streammode" --enable-dual-mode=true --encoder=h264enc \
   --rtc-config-json=/run/ajn-play/rtc-config.json --webrtc-udp-mux-port=59000 --congestion-control=true \
   --manual-width="$width" --manual-height="$height" --framerate=30,30-60 --video-bitrate=3000,1000-8000 --audio-enabled=true --audio-on-start=true \
   --gamepad-enabled=true --gamepad-on-start=true --uinput-gamepad=true \
