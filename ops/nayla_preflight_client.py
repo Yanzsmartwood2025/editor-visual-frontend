@@ -1,7 +1,17 @@
 """Controller client for one private preflight lease; no browser credentials."""
-import json, secrets, time, urllib.request
+import json, re, secrets, time, urllib.request, urllib.error
 from urllib.parse import urlsplit
 from nayla_preflight_control import signature
+
+class DiagnosticHTTPError(RuntimeError):
+    """Safe classification; never log headers, body, token or signed request."""
+    def __init__(self, status, ray=None, origin_marker=False):
+        self.status=status
+        self.ray=ray if isinstance(ray,str) and re.fullmatch(r'[0-9a-fA-F]{8,32}(?:-[A-Z]{3})?',ray) else None
+        self.origin_marker=origin_marker
+        self.retryable=status in (502,503,504)  # never retry auth failure automatically
+        self.stage='guest' if origin_marker else 'upstream_unconfirmed'
+        super().__init__(f'diagnostic HTTP {status}; stage={self.stage}; ray={self.ray or "unavailable"}; retryable={self.retryable}')
 
 def request(base,lease,key,client_id,client_secret,path,payload=None,timeout=10):
     u=urlsplit(base)
@@ -18,9 +28,15 @@ def request(base,lease,key,client_id,client_secret,path,payload=None,timeout=10)
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs): return None
     req=urllib.request.Request('https://diag-piloto.ajnliq128.com'+path,headers=headers,method=method,data=body if payload is not None else None)
-    with urllib.request.build_opener(NoRedirect).open(req,timeout=timeout) as response:
-        if response.status!=200: raise RuntimeError('diagnostic not ready')
-        data=json.loads(response.read(8193))
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=timeout) as response:
+            if response.status!=200: raise RuntimeError('diagnostic not ready')
+            data=json.loads(response.read(8193))
+    except urllib.error.HTTPError as exc:
+        try:
+            raise DiagnosticHTTPError(exc.code,exc.headers.get('CF-Ray'),exc.headers.get('X-AJN-Diagnostic-Origin')=='gate-v1') from None
+        finally:
+            exc.close()
     if data.get('ok') is not True: raise RuntimeError('control refused')
     if path=='/status' and data.get('lease')!=lease: raise RuntimeError('wrong instance')
     if path=='/approve' and data.get('appId')!=payload['appId']: raise RuntimeError('wrong app')
