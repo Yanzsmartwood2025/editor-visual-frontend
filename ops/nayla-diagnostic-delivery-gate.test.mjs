@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {canDeliverVerifiedGame as ok} from './nayla-diagnostic-delivery-gate.mjs';
+const now=1700000000000, leaseId='test-lease';
+const base={leaseId,checkedAt:now,authenticated:true,diagnosticScope:'isolated_preflight',gameReady:true,provider:{running:true,gpuDetected:true},render:{gpuAccelerated:true,gameFramesChanging:true},video:{clientDecoded:true,blackScreen:false,fps:30,durationSeconds:15},audio:{clientDecoded:true,nonSilentSample:true},input:{roundTripVerified:true,touchVerified:true,controllerVerified:true},customerAccessIsolated:true};
+const pass=evidence=>ok({evidence,leaseId,now});
+test('valid evidence',()=>assert.equal(pass(base),true));
+test('provider only no delivery',()=>assert.equal(pass({leaseId,checkedAt:now,provider:base.provider}),false));
+test('black screen, static frames, slow fps',()=>{for(const patch of [{blackScreen:true},{fps:10},{durationSeconds:3}])assert.equal(pass({...base,video:{...base.video,...patch}}),false);assert.equal(pass({...base,render:{...base.render,gameFramesChanging:false}}),false)});
+test('audio/input missing fail',()=>{assert.equal(pass({...base,audio:{clientDecoded:false}}),false);assert.equal(pass({...base,input:{...base.input,controllerVerified:false}}),false)});
+test('wrong/stale lease and unauthorized scope fail',()=>{for(const patch of [{leaseId:'other'},{checkedAt:now-120001},{authenticated:false},{diagnosticScope:'customer_live'},{customerAccessIsolated:false}])assert.equal(pass({...base,...patch}),false)});
