@@ -34,6 +34,20 @@ if p.exists() and len(keep)!=len(lines):
     os.chown(tmp,st.st_uid,st.st_gid); os.chmod(tmp,st.st_mode & 0o777); os.replace(tmp,p)
 PY
 unset AJN_LEASE_PASSWORD AJN_LEASE_TUNNEL_TOKEN
+# Bound guest transfer conservatively before installing packages or launching Steam.
+# Fixed hourly charges are separately bounded by provider-side cleanup.
+(
+  counters(){ awk -F'[: ]+' 'NR>2 && $2!="lo"{rx+=$3;tx+=$11} END{printf "%.0f %.0f\n",rx,tx}' /proc/net/dev; }
+  read -r rx0 tx0 < <(counters)
+  while sleep 2; do
+    read -r rx tx < <(counters)
+    if (( rx-rx0 > 17000000000 || tx-tx0 > 5000000000 )); then
+      echo AJN_GUEST_NETWORK_LIMIT_REACHED >/dev/kmsg || true
+      systemctl poweroff --no-wall
+      exit
+    fi
+  done
+) >/dev/null 2>&1 &
 install -d -m 0755 /opt/ajn/selkies
 cat > /opt/ajn/selkies/nayla-re2-session <<'AJN_STEAM_SH'
 #!/bin/bash
@@ -135,7 +149,7 @@ runuser -u ajnplay -- env HOME=/home/ajnplay PATH=/usr/bin:/bin:/usr/local/bin \
   --runtime-dir=/run/ajn-play/session --wayland=true --wm=true --desktop=false \
   --session-switch=false --wm-menus=false --wm-keybinds=false \
   --addr=127.0.0.1 --port=18080 --mode=websockets --enable-dual-mode=false --encoder=h264enc \
-  --manual-width=1280 --manual-height=720 --audio-enabled=true --audio-on-start=true \
+  --manual-width=1280 --manual-height=720 --framerate=60,30-60 --video-bitrate=4000,1000-8000 --audio-enabled=true --audio-on-start=true \
   --gamepad-enabled=true --gamepad-on-start=true --uinput-gamepad=true \
   --ui-sidebar-show-gamepads=true --ui-sidebar-show-keyboard-button=true \
   --ui-sidebar-show-soft-buttons=true --publish-input-devices=true \
@@ -233,7 +247,9 @@ pkg=""
 for candidate in "libnvidia-gl-${major}" "libnvidia-gl-${major}-server"; do
   if dpkg-query -W -f='${Status}' "$candidate:amd64" 2>/dev/null | grep -q 'install ok installed'; then pkg="$candidate"; break; fi
 done
-if [[ -n "$pkg" ]]; then
+if ldconfig -p | grep -E 'libGLX_nvidia.so.0.*\(libc6\)' >/dev/null; then
+  echo AJN_NVIDIA_32BIT_ALREADY_PRESENT
+elif [[ -n "$pkg" ]]; then
   ver=$(dpkg-query -W -f='${Version}' "$pkg:amd64")
   apt-cache madison "$pkg:i386" | awk '{print $3}' | grep -Fxq "$ver" || { echo AJN_NVIDIA_32BIT_MATCH_NOT_AVAILABLE; exit 1; }
   apt-get -y --no-install-recommends -o Acquire::Retries=1 install "$pkg:i386=$ver"
