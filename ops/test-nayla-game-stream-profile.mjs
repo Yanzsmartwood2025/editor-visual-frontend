@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {planGame,candidateFits,readyForUser} from './nayla-game-stream-profile.mjs';
+const light={appId:1168280,tier:'economica',runtime:'proton',minVramGb:4,minRamGb:8,targetDiskGb:64};
+const heavy={appId:2050650,tier:'media_alta',runtime:'proton',minVramGb:8,minRamGb:16,targetDiskGb:180};
+const gpu={rentable:true,vms_enabled:true,cpu_arch:'amd64',gpu_ram:8192,cpu_ram:16000,cpu_cores_effective:6,disk_space:100,inet_down:500,inet_up:40};
+assert(!planGame({game:heavy}).ready);
+assert.equal(planGame({game:heavy,downloadGB:100}).diskGB,180);
+assert.equal(planGame({game:light,downloadGB:7.43}).diskGB,64);
+assert(candidateFits(planGame({game:light,downloadGB:7.43}),gpu));
+assert(!candidateFits(planGame({game:heavy,downloadGB:100}),gpu));
+assert(candidateFits(planGame({game:heavy,downloadGB:100}),{...gpu,disk_space:200}));
+assert.equal(planGame({game:heavy,downloadGB:100,latencyMs:160}).target.width,1280);
+assert.equal(planGame({game:heavy,downloadGB:100,allowTurn:true,turnAvailable:true}).transport,'webrtc_turn_available');
+assert.equal(planGame({game:heavy,downloadGB:100,allowTurn:true,turnAvailable:false}).transport,'websocket_direct');
+assert.deepEqual(readyForUser({auth:true,tunnel:true,videoFrames:5,audioVerified:true,inputVerified:false,gameReady:true}),{stream:true,playable:false});
+assert.deepEqual(readyForUser({auth:true,tunnel:true,videoFrames:0,audioVerified:true,inputVerified:true,gameReady:true}),{stream:false,playable:false});
+console.log("11 comprobaciones de perfil por juego, transporte y entrada verificadas");
