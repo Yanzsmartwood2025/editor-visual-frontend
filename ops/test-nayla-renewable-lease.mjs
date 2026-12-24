@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';import {renewLease} from './nayla-renewable-lease.mjs';
+const lease={id:67776171,deadline:10000,revision:1,hourlyUsd:.233333,txUsdPerGB:.00390625};
+const request={leaseId:67776171,approved:true,seconds:3600,expectedRevision:1,additionalTxGB:5,approvedExtraUsd:.26};
+const base={lease,request,now:5000,guestAcknowledged:true,providerGuardAcknowledged:true};
+assert.equal(renewLease(base).deadline,13600);
+assert.equal(renewLease({...base,guestAcknowledged:false}).reason,'not_verified_both_guards');
+assert.equal(renewLease({...base,providerGuardAcknowledged:false}).reason,'not_verified_both_guards');
+assert.equal(renewLease({...base,request:{...request,approved:false}}).reason,'not_authorized');
+assert.equal(renewLease({...base,request:{...request,approvedExtraUsd:.20}}).reason,'budget');
+assert.equal(renewLease({...base,request:{...request,expectedRevision:0}}).reason,'stale_revision');
+assert.equal(renewLease({...base,now:10001}).reason,'expired');
+console.log("7 verificaciones de renovación y presupuesto aprobadas");
