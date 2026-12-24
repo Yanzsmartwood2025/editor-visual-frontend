@@ -1,0 +1,157 @@
+{
+  "status": "staging_metadata_only",
+  "verifiedDate": "2026-12-24",
+  "description": "Fichas candidatas; no instalan, no rentan, no prueban licencias ni compatibilidad VM. Revalidar tamaño real, GPU y precio por título.",
+  "policy": {
+    "selectByAppId": true,
+    "requireOfficialStoreEntitlement": true,
+    "requireLiveOfferAndBudget": true,
+    "requireSteamActualDownloadSize": true,
+    "sourceOfTruth": "Steam autenticado; espacio instalado no es transferencia",
+    "stream": {
+      "default": "720p30/3Mbps adaptativo",
+      "transport": "WebRTC directo UDP/STUN; TURN Cloudflare autorizado; WebSocket fallback",
+      "audio": true,
+      "controller": "touch/Xbox or keyboard/mouse",
+      "storage": "GPU on demand, no cache Oracle"
+    },
+    "limit": {
+      "rxMaxBytes": 150000000000,
+      "txMaxBytes": 5000000000,
+      "seconds": 3600,
+      "requireIndependentProviderCleanup": true
+    }
+  },
+  "games": [
+    {
+      "appId": 1168280,
+      "title": "Resident Evil 2 R.P.D. Demo",
+      "kind": "demo",
+      "tier": "economica",
+      "runtime": "proton",
+      "installedPlanningGb": 10,
+      "targetDiskGb": 64,
+      "minVramGb": 4,
+      "minRamGb": 8,
+      "source": "https://store.steampowered.com/app/1168280/",
+      "notes": "Steam 7,43GB observado; audio/Xbox real, nueva transmisión pendiente."
+    },
+    {
+      "appId": 570,
+      "title": "Dota 2",
+      "kind": "free_to_play",
+      "tier": "media",
+      "runtime": "linux-native",
+      "installedPlanningGb": 60,
+      "targetDiskGb": 100,
+      "minVramGb": 4,
+      "minRamGb": 16,
+      "source": "https://store.steampowered.com/app/570/",
+      "notes": "Priorizar ratón/teclado, latencia; validar VAC/VM."
+    },
+    {
+      "appId": 567580,
+      "title": "Duke of Alpha Centauri",
+      "kind": "licensed_full_game",
+      "tier": "economica",
+      "runtime": "linux-native",
+      "installedPlanningGb": 2,
+      "targetDiskGb": 48,
+      "minVramGb": 2,
+      "minRamGb": 8,
+      "source": "https://store.steampowered.com/app/567580/",
+      "notes": "Tienda 1600MB; candidato ligero para diagnóstico."
+    },
+    {
+      "appId": 2531310,
+      "title": "The Last of Us Part II Remastered",
+      "kind": "licensed_full_game",
+      "tier": "alta",
+      "runtime": "proton_candidate",
+      "installedPlanningGb": 150,
+      "targetDiskGb": 200,
+      "minVramGb": 8,
+      "minRamGb": 16,
+      "source": "https://store.steampowered.com/app/2531310/",
+      "notes": "SSD 150GB oficial. RTX3060/RX5700 como referencia 1080p; si la descarga supera límite, no contratar."
+    },
+    {
+      "appId": 345350,
+      "title": "Lightning Returns: Final Fantasy XIII",
+      "kind": "licensed_full_game",
+      "tier": "economica",
+      "runtime": "proton_candidate",
+      "installedPlanningGb": 22,
+      "targetDiskGb": 64,
+      "minVramGb": 4,
+      "minRamGb": 8,
+      "source": "https://store.steampowered.com/app/345350/",
+      "notes": "XInput; validar primer arranque."
+    },
+    {
+      "appId": 424840,
+      "title": "Little Nightmares (2017)",
+      "kind": "licensed_full_game",
+      "tier": "economica",
+      "runtime": "proton_candidate",
+      "installedPlanningGb": 10,
+      "targetDiskGb": 64,
+      "minVramGb": 4,
+      "minRamGb": 8,
+      "source": "https://store.steampowered.com/app/424840/",
+      "notes": "La portada puede mostrar Enhanced; confirmar AppID antes de descargar."
+    },
+    {
+      "appId": 2149010,
+      "title": "Little Nightmares Enhanced Edition (2025)",
+      "kind": "licensed_full_game",
+      "tier": "media",
+      "runtime": "proton_candidate",
+      "installedPlanningGb": 10,
+      "targetDiskGb": 64,
+      "minVramGb": 6,
+      "minRamGb": 16,
+      "source": "https://en.bandainamcoent.eu/little-nightmares/news/little-nightmares-enhanced-edition-delivers-high-resolution-scares-10",
+      "notes": "Depots indexados 4,56 GiB instalados; probar sin ray tracing, no duplicar con 2017."
+    },
+    {
+      "appId": 2050650,
+      "title": "Resident Evil 4 (2023 Remake)",
+      "kind": "licensed_full_game",
+      "tier": "media_alta",
+      "runtime": "proton-experimental_candidate",
+      "installedPlanningGb": 132,
+      "targetDiskGb": 180,
+      "minVramGb": 8,
+      "minRamGb": 16,
+      "source": "https://store.steampowered.com/app/2050650/",
+      "notes": "Perfil grande previamente probado en código. Prioridad. Estimación posible de variantes; confirmar tamaño."
+    },
+    {
+      "appId": 440,
+      "title": "Team Fortress 2",
+      "kind": "free_to_play",
+      "tier": "economica",
+      "runtime": "linux-native",
+      "installedPlanningGb": 30,
+      "targetDiskGb": 72,
+      "minVramGb": 4,
+      "minRamGb": 8,
+      "source": "https://store.steampowered.com/app/440/",
+      "notes": "Tienda publica 15GB; reserva provisional mayor. Validar VAC/VM."
+    },
+    {
+      "appId": 480,
+      "title": "Spacewar",
+      "kind": "developer_sample",
+      "tier": null,
+      "runtime": null,
+      "installedPlanningGb": null,
+      "targetDiskGb": null,
+      "minVramGb": null,
+      "minRamGb": null,
+      "source": "https://partner.steamgames.com/doc/sdk/api/example",
+      "notes": "Ejemplo Steamworks; excluir de catálogo comercial, no sustituir licencias."
+    }
+  ]
+}
