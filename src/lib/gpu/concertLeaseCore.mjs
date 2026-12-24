@@ -46,3 +46,13 @@ export async function removeConcertRental({ row, lookup, show, destroy }) {
   if (await show(instanceId)) return { kind: 'retry', instanceId };
   return { kind: 'deleted', instanceId };
 }
+
+export const NORMAL_CONCERT_RATE = .15;
+export const EMERGENCY_CONCERT_RATE = .20;
+export function selectConcertPrice(candidates, emergency = false) {
+  const eligible = candidates.filter(q => Number.isFinite(q.hourlyUsd) && q.hourlyUsd > 0 &&
+    q.hourlyUsd <= (emergency ? EMERGENCY_CONCERT_RATE : NORMAL_CONCERT_RATE));
+  const tier = rate => rate <= .06 ? 0 : rate <= NORMAL_CONCERT_RATE ? 1 : 2;
+  return eligible.sort((a,b) => tier(a.hourlyUsd)-tier(b.hourlyUsd) ||
+    a.hourlyUsd-b.hourlyUsd || Number(b.americas)-Number(a.americas))[0] ?? null;
+}

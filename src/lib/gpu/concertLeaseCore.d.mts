@@ -8,3 +8,7 @@ export function removeConcertRental(input: {
   show(id: number): Promise<Record<string, unknown> | null>;
   destroy(id: number): Promise<void>;
 }): Promise<{kind:'retry'|'deleted';instanceId:number|null}>;
+
+export const NORMAL_CONCERT_RATE: number;
+export const EMERGENCY_CONCERT_RATE: number;
+export function selectConcertPrice<T extends {hourlyUsd:number;americas?:boolean}>(candidates:T[], emergency?:boolean): T|null;

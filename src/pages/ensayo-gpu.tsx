@@ -62,6 +62,7 @@ export default function ConcertGpu() {
         </button>
       </div>}
       {auth===undefined ? <p role="status">Revisando sesión…</p>:<ConcertGpuPanel auth={auth}/>}
+      {auth&&<p><a href="https://bodega.ajnliq128.com/" target="_blank" rel="noreferrer">Abrir bodega privada</a> · Solo acceso; no sube grabaciones.</p>}
       {error&&<p role="alert">{error}</p>}
     </main>
   </>;
