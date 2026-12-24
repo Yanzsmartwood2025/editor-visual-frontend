@@ -1,7 +1,7 @@
 import io, unittest, urllib.error
 from email.message import Message
 from unittest.mock import patch
-from nayla_preflight_client import request, DiagnosticHTTPError
+from nayla_preflight_client import request, DiagnosticHTTPError, CLIENT_USER_AGENT
 class Tests(unittest.TestCase):
     def test_access_denial_safe_and_not_retried(self):
         headers=Message();headers['CF-Ray']='a123456789abcdef-UIO'
@@ -11,6 +11,8 @@ class Tests(unittest.TestCase):
             with self.assertRaises(DiagnosticHTTPError) as e:
                 request('https://diag-piloto.ajnliq128.com','lease1234',b'a'*32,'secret-id','secret-token','/status')
             self.assertEqual(opener.return_value.open.call_count,1)
+            self.assertEqual(opener.return_value.open.call_args.args[0].get_header('User-agent'),CLIENT_USER_AGENT)
+            self.assertNotIn('Mozilla',CLIENT_USER_AGENT)
             self.assertEqual(e.exception.stage,'upstream_unconfirmed')
             self.assertFalse(e.exception.retryable)
             self.assertNotIn('secret',str(e.exception))
