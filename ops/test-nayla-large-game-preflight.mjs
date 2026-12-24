@@ -17,6 +17,8 @@ assert.equal(g.env.AJN_RX_LIMIT_BYTES,'135000000000');
 assert.equal(g.env.AJN_TX_LIMIT_BYTES,'5000000000');
 assert.equal(g.env.AJN_GAME_APP_ID,'2050650');
 assert.equal(g.env.AJN_VIEWPORT,'1600x720');
+assert.equal(g.env.AJN_STREAM_DEFAULT,'webrtc');
+assert.equal(build(order,a,{...prep,relay:false}).env.AJN_STREAM_DEFAULT,'websockets');
 assert.equal(build(order,{...a,quote:{...q,viewport:'1280x720'}}).env.AJN_VIEWPORT,'1280x720');
 assert.throws(()=>build(order,{...a,quote:{...q,viewport:'4096x4096'}}),/INVALID_VIEWPORT/);
 for(const bad of [{authorized:false},{reserved:false},{quote:{...q,totalUsd:.30}},{quote:{...q,rxReserveGb:1}},{quote:{...q,relayReserveGb:0}},{remainingSeconds:1800}])
