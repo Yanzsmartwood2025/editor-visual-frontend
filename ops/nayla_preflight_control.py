@@ -60,7 +60,7 @@ def build_server(gate,port=18081):
             pass  # do not log signatures or payloads
         def reply(self,code,payload):
             data=json.dumps(payload,separators=(',',':')).encode()
-            self.send_response(code); self.send_header('Content-Type','application/json')
+            self.send_response(code); self.send_header('Content-Type','application/json'); self.send_header('X-AJN-Diagnostic-Origin','gate-v1')
             self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(data)))
             self.end_headers(); self.wfile.write(data)
         def dispatch(self):
