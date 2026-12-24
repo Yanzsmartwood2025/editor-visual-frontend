@@ -3,7 +3,7 @@
 # image's real entrypoint explicitly. Never put a game order into this path.
 set -euo pipefail
 umask 077
-[[ "$(id -u)" == 0 && "$(uname -m)" == x86_64 ]] || exit 1
+[[ "$(id -u)" == 1000 && "$(uname -m)" == x86_64 ]] || { echo AJN_NATIVE_ROOTLESS_USER_REQUIRED; exit 1; }
 [[ -x /etc/container-entrypoint.sh ]] || { echo AJN_NATIVE_ENTRYPOINT_MISSING; exit 1; }
 [[ "${AJN_GAME_APP_ID:-0}" == 0 ]] || { echo AJN_DIAGNOSTIC_ONLY; exit 1; }
 [[ "${AJN_LEASE_SECONDS:-}" =~ ^[0-9]{2,4}$ ]] && (( AJN_LEASE_SECONDS >= 60 && AJN_LEASE_SECONDS <= 1200 )) || exit 1
@@ -11,8 +11,8 @@ umask 077
 [[ "${AJN_LEASE_TUNNEL_TOKEN:-}" =~ ^[A-Za-z0-9_+/=-]{32,8192}$ ]] || exit 1
 [[ "${AJN_RX_LIMIT_BYTES:-}" =~ ^[0-9]{10,11}$ ]] && [[ "${AJN_TX_LIMIT_BYTES:-}" =~ ^[0-9]{10,11}$ ]] || exit 1
 (( AJN_RX_LIMIT_BYTES>=1000000000 && AJN_RX_LIMIT_BYTES<=10000000000 && AJN_TX_LIMIT_BYTES>=1000000000 && AJN_TX_LIMIT_BYTES<=3000000000 )) || exit 1
-install -d -m 0700 /run/ajn-container-preflight
-d=/run/ajn-container-preflight
+d=$(mktemp -d /tmp/ajn-container-preflight.XXXXXXXX)
+chmod 0700 "$d"
 printf '%s\n' "$AJN_LEASE_TUNNEL_TOKEN" > "$d/tunnel-token"
 unset AJN_LEASE_TUNNEL_TOKEN
 deadline=$(( $(date +%s) + AJN_LEASE_SECONDS ))
@@ -57,12 +57,12 @@ if ! command -v cloudflared >/dev/null; then
   k=$(mktemp)
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 https://pkg.cloudflare.com/cloudflare-main.gpg -o "$k"
   printf '%s  %s\n' '98e9fc5b108bba854f03021a8ac38a5cbb01c32cb723c37433967c0d5d3db763' "$k" | sha256sum --check --status
-  install -m 0644 "$k" /usr/share/keyrings/ajn-cloudflare-main.gpg
+  sudo -n install -m 0644 "$k" /usr/share/keyrings/ajn-cloudflare-main.gpg
   rm -f -- "$k"
-  printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ajn-cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' > /etc/apt/sources.list.d/ajn-cloudflared.list
+  printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ajn-cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | sudo -n tee /etc/apt/sources.list.d/ajn-cloudflared.list >/dev/null
 fi
-timeout 90 apt-get -o Acquire::Retries=1 update -qq
-timeout 120 apt-get -y --no-install-recommends -o Acquire::Retries=1 install cloudflared vulkan-tools ffmpeg
+timeout 90 sudo -n apt-get -o Acquire::Retries=1 update -qq
+timeout 120 sudo -n apt-get -y --no-install-recommends -o Acquire::Retries=1 install cloudflared vulkan-tools ffmpeg
 # Native s6 desktop starts; do not simulate GPU readiness with the API state.
 # No Steam command, no game install or approval endpoint.
 echo AJN_NATIVE_DESKTOP_STARTING
