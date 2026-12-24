@@ -1,0 +1,206 @@
+#!/bin/bash
+# AJN pilot template: software only, no secrets are included in the saved template.
+set -euo pipefail
+umask 077
+[[ $(id -u) == 0 && $(uname -m) == x86_64 ]] || exit 1
+install -d -m 0700 /run/ajn-lease
+# Read only per-lease variables supplied by the authorized rental control plane.
+# The ordinary permanent template contains no values, and without them it stops.
+# On Vast VM these variables may be written to /etc/environment by the platform.
+# Remove the two exact entries from the file immediately in this disposable VM.
+python3 - <<'PY'
+import os,pathlib,re,shlex,tempfile
+p=pathlib.Path('/etc/environment')
+keys={'AJN_LEASE_PASSWORD':'selkies-password','AJN_LEASE_TUNNEL_TOKEN':'tunnel-token'}
+vals={k:os.environ.get(k,'') for k in keys}
+lines=p.read_text().splitlines(keepends=True) if p.exists() else []
+keep=[]
+for line in lines:
+    m=re.match(r'^\s*(?:export\s+)?(AJN_LEASE_PASSWORD|AJN_LEASE_TUNNEL_TOKEN)\s*=\s*(.*?)\s*$',line)
+    if not m:
+        keep.append(line); continue
+    if not vals[m[1]]:
+        parts=shlex.split(m[2],comments=False)
+        if len(parts)==1: vals[m[1]]=parts[0]
+if not re.fullmatch('[A-Za-z0-9_-]{24,96}', vals['AJN_LEASE_PASSWORD']) or not re.fullmatch('[A-Za-z0-9_=+/-]{32,8192}', vals['AJN_LEASE_TUNNEL_TOKEN']):
+    print('AJN_PRIVATE_LEASE_SECRETS_MISSING'); raise SystemExit(1)
+for k,n in keys.items():
+    fd=os.open('/run/ajn-lease/'+n,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,'w') as f: f.write(vals[k]+'\n')
+if p.exists() and len(keep)!=len(lines):
+    st=p.stat()
+    fd,tmp=tempfile.mkstemp(prefix='.ajn-env-',dir='/etc')
+    with os.fdopen(fd,'w') as f: f.writelines(keep)
+    os.chown(tmp,st.st_uid,st.st_gid); os.chmod(tmp,st.st_mode & 0o777); os.replace(tmp,p)
+PY
+unset AJN_LEASE_PASSWORD AJN_LEASE_TUNNEL_TOKEN
+install -d -m 0755 /opt/ajn/selkies
+cat > /opt/ajn/selkies/nayla-gamepad-probe.py <<'AJN_PROBE_PY'
+#!/usr/bin/python3
+"""AJN kernel gamepad probe — SDL events received inside the streaming VM."""
+import sys
+import pygame
+pygame.init()
+pygame.joystick.init()
+screen = pygame.display.set_mode((1280, 720))
+pygame.display.set_caption("AJN Nayla — prueba de mandos")
+clock = pygame.time.Clock()
+font = pygame.font.Font(None, 38)
+small = pygame.font.Font(None, 26)
+pads = {}
+seen = {}
+def connect(index):
+    j=pygame.joystick.Joystick(index); j.init()
+    pads[j.get_instance_id()]=j
+    seen.setdefault(j.get_instance_id(),set())
+for i in range(pygame.joystick.get_count()): connect(i)
+def label(t,x,y,color=(220,230,255),f=font):
+    screen.blit(f.render(t,True,color),(x,y))
+running=True
+while running:
+    for e in pygame.event.get():
+        if e.type==pygame.QUIT: running=False
+        elif e.type==pygame.JOYDEVICEADDED: connect(e.device_index)
+        elif e.type==pygame.JOYDEVICEREMOVED: pads.pop(e.instance_id,None)
+        elif e.type==pygame.JOYBUTTONDOWN: seen.setdefault(e.instance_id,set()).add(e.button)
+    screen.fill((12,16,26))
+    label("AJN NAYLA — MANDO EN LA GPU",32,28)
+    label("Pulsa A y mueve ambas palancas. Esta pantalla lee el mando virtual remoto.",32,82,f=small)
+    if not pads: label("Esperando dispositivo SDL...",32,150,(255,170,100))
+    for k,(i,j) in enumerate(list(pads.items())[:3]):
+        y=132+k*185
+        label(f"{j.get_name()} | ID {i}",32,y,(100,255,180))
+        label("Botones activos: "+",".join(str(b) for b in range(j.get_numbuttons()) if j.get_button(b)),32,y+44,f=small)
+        label("Ejes: "+ "  ".join(f"{j.get_axis(a):+.2f}" for a in range(min(6,j.get_numaxes()))),32,y+80,f=small)
+        label("Botones distintos detectados: "+str(len(seen.get(i,set()))),32,y+116,f=small)
+    pygame.display.flip()
+    clock.tick(30)
+pygame.quit()
+sys.exit(0)
+
+AJN_PROBE_PY
+cat > /opt/ajn/selkies/start-private-session <<'AJN_HOOK_SH'
+#!/usr/bin/env bash
+# Isolated controls-only boot hook for a fresh Vast VM.
+# Prereq: the control plane injects exactly two one-use secret files and creates an
+# owner-only Access application + per-lease tunnel; never save them in the template.
+set -euo pipefail
+umask 077
+[[ $(id -u) == 0 ]] || { echo AJN_HOOK_NEEDS_ROOT; exit 1; }
+d=/opt/ajn/selkies
+bin="$d/selkies-2.3.1-x86_64"
+probe="$d/nayla-gamepad-probe.py"
+pass="${AJN_SELKIES_PASSWORD_FILE:-/run/ajn-lease/selkies-password}"
+token="${AJN_TUNNEL_TOKEN_FILE:-/run/ajn-lease/tunnel-token}"
+lease="${AJN_LEASE_SECONDS:-1800}"
+[[ $lease =~ ^[0-9]{1,4}$ ]] && ((lease>=60 && lease<=3600)) || { echo AJN_INVALID_LEASE; exit 1; }
+for f in "$pass" "$token"; do
+ [[ -f "$f" && -s "$f" && $(stat -c %a "$f") == 600 && $(stat -c %u "$f") == 0 ]] ||
+  { echo AJN_NO_PRIVATE_LEASE_CREDENTIALS; exit 1; }
+done
+p=$(tr -d '\n' <"$pass")
+[[ "$p" =~ ^[A-Za-z0-9_-]{24,96}$ ]] || { echo AJN_INVALID_PRIVATE_PASSWORD_FORMAT; exit 1; }
+[[ -x "$bin" && -f "$probe" && -x "$(command -v cloudflared || true)" ]] || { echo AJN_RUNTIME_INCOMPLETE; exit 1; }
+/usr/bin/python3 -c 'import pygame' >/dev/null 2>&1 || { echo AJN_SDL_RUNTIME_MISSING; exit 1; }
+modprobe uinput || true
+[[ -c /dev/uinput ]] || { echo AJN_NO_UINPUT; exit 1; }
+# Fresh disposable VM only. Restrict input access to a separate nonprivileged user.
+id ajnplay >/dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin ajnplay
+getent group input >/dev/null || groupadd --system input
+usermod -aG input ajnplay
+chgrp input /dev/uinput
+chmod 0660 /dev/uinput
+runuser -u ajnplay -- test -w /dev/uinput || { echo AJN_UINPUT_DENIED; exit 1; }
+install -d -m 0700 -o ajnplay -g ajnplay /run/ajn-play
+install -m 0600 -o ajnplay -g ajnplay "$pass" /run/ajn-play/password
+printf 'machine 127.0.0.1 login nayla-pilot password %s\n' "$p" >/run/ajn-play-admin.netrc
+unset p
+chmod 0600 /run/ajn-play-admin.netrc
+# Launch the new Selkies isolated desktop rather than modifying the legacy server.
+# Keep loopback + authentication; do not expose raw service even if tunnel fails.
+runuser -u ajnplay -- env HOME=/home/ajnplay PATH=/usr/bin:/bin:/usr/local/bin \
+ timeout --kill-after=10 "$lease" "$bin" session --session "$probe" --wayland-session "$probe" \
+  --runtime-dir=/run/ajn-play/session --wayland=true --wm=true --desktop=false \
+  --session-switch=false --wm-menus=false --wm-keybinds=false \
+  --addr=127.0.0.1 --port=18080 --mode=websockets --enable-dual-mode=false --encoder=h264enc \
+  --manual-width=1280 --manual-height=720 --audio-enabled=true --audio-on-start=true \
+  --gamepad-enabled=true --gamepad-on-start=true --uinput-gamepad=true \
+  --ui-sidebar-show-gamepads=true --ui-sidebar-show-keyboard-button=true \
+  --ui-sidebar-show-soft-buttons=true --publish-input-devices=true \
+  --enable-basic-auth=true --basic-auth-user=nayla-pilot --basic-auth-password-file=/run/ajn-play/password \
+  --enable-sharing=false --enable-clipboard=false --command-enabled=false \
+  --microphone-enabled=false --webcam-enabled=false --file-transfers=none \
+  >/var/log/ajn-selkies-pilot.log 2>&1 &
+spid=$!
+tpid=
+cleanup(){ [[ -z "$tpid" ]] || kill "$tpid" 2>/dev/null || true; kill "$spid" 2>/dev/null || true; rm -f /run/ajn-play-admin.netrc /run/ajn-play/password; }
+trap cleanup EXIT INT TERM
+ready=false
+for i in $(seq 1 60); do
+ kill -0 "$spid" 2>/dev/null || { echo AJN_SELKIES_EXITED; exit 1; }
+ unauth=$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/ 2>/dev/null || true)
+ auth=$(curl -sS --max-time 2 --netrc-file /run/ajn-play-admin.netrc -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/ 2>/dev/null || true)
+ if [[ "$unauth" == 401 && "$auth" == 200 ]]; then ready=true; break; fi
+ sleep 1
+done
+[[ "$ready" == true ]] || { echo AJN_SELKIES_HTTP_NOT_READY; exit 1; }
+rm -f /run/ajn-play-admin.netrc
+# Remote-managed tunnel has only the HTTP loopback origin configured in Cloudflare.
+# The control plane must verify Access policy and the tunnel before issuing a link.
+timeout --kill-after=10 "$lease" cloudflared tunnel --no-autoupdate run --token-file "$token" >/var/log/ajn-cloudflared-pilot.log 2>&1 &
+tpid=$!
+printf 'AJN_SELKIES_HTTP_AUTH_OK_TUNNEL_STARTING; INPUT_NOT_YET_VERIFIED\n'
+# Both processes stay bounded; this does not destroy billing contract, which is
+# handled separately by the rental broker/provider cleanup deadline.
+wait -n "$spid" "$tpid"
+
+AJN_HOOK_SH
+cat > /opt/ajn/selkies/install-release <<'AJN_INSTALL_SH'
+#!/bin/bash
+# Vast VM on-start hook — Selkies 2.3.1, no Steam launch here.
+# Install the pinned binary automatically, keep endpoints loopback-only.
+# Provider-specific desktop context and private tunnel are required before exposing a session.
+set -euo pipefail
+umask 077
+root_dir=/opt/ajn/selkies
+release=2.3.1
+artifact=selkies-2.3.1-x86_64
+expected=690cb3291f0779ce2b547e4bb4407a1ac5b4eda48d154c9ac60c20325a57679a
+[[ "$(uname -m)" == x86_64 ]] || { echo AJN_SELKIES_UNSUPPORTED_ARCH; exit 1; }
+[[ "$(id -u)" == 0 ]] || { echo AJN_SELKIES_NEEDS_ROOT_ONSTART; exit 1; }
+install -d -m 0755 "$root_dir"
+tmp=$(mktemp "$root_dir/.download.XXXXXX"); trap 'rm -f "$tmp"' EXIT
+if [[ ! -f "$root_dir/$artifact" ]] || [[ "$(sha256sum "$root_dir/$artifact" | cut -d ' ' -f1)" != "$expected" ]]; then
+  curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 1 \
+    "https://github.com/selkies-project/selkies/releases/download/$release/$artifact" -o "$tmp"
+  printf '%s  %s\n' "$expected" "$tmp" | sha256sum --check --status
+  install -m 0755 "$tmp" "$root_dir/$artifact"
+fi
+"$root_dir/$artifact" --version
+# Probe kernel capability; do not change global device permissions.
+if [[ ! -c /dev/uinput ]]; then modprobe uinput || true; fi
+[[ -c /dev/uinput ]] || { echo AJN_SELKIES_NO_UINPUT; exit 1; }
+printf 'AJN_SELKIES_BINARY_VERIFIED_AND_KERNEL_DEVICE_PRESENT\n'
+# Do not mark ready until actual desk session user, audio, and virtual pad are checked.
+# Use approved private control-plane hook to launch ops/nayla-selkies-2.3.1-start.sh
+# in the desktop session with one-use authentication file and HTTPS access tunnel.
+# A missing hook is a deliberate failure rather than opening an unauthenticated endpoint.
+hook=/opt/ajn/selkies/start-private-session
+if [[ ! -x "$hook" ]]; then
+  echo AJN_SELKIES_WAITING_FOR_PRIVATE_SESSION_HOOK
+  exit 1
+fi
+exec "$hook"
+
+AJN_INSTALL_SH
+chmod 0755 /opt/ajn/selkies/nayla-gamepad-probe.py /opt/ajn/selkies/start-private-session /opt/ajn/selkies/install-release
+# Signed official Cloudflare package source; never run a downloaded shell script.
+export DEBIAN_FRONTEND=noninteractive
+if ! command -v cloudflared >/dev/null; then
+  install -d -m 0755 /usr/share/keyrings
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/ajn-cloudflare-main.gpg
+  printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ajn-cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' > /etc/apt/sources.list.d/ajn-cloudflared.list
+fi
+apt-get -o Acquire::Retries=1 update -qq
+apt-get -y --no-install-recommends -o Acquire::Retries=1 install python3-pygame cloudflared
+/opt/ajn/selkies/install-release
