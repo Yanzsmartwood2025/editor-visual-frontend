@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac, createHash, webcrypto} from 'node:crypto';
+import worker from './nayla-cpu-access-probe.mjs';
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+const env={DIAG_HMAC:'ab'.repeat(32)};
+const now=Math.floor(Date.now()/1000).toString(),nonce='testnonce12345678';
+const mac=createHmac('sha256',Buffer.from(env.DIAG_HMAC,'hex')).update(['GET','/status',now,nonce,createHash('sha256').digest('hex')].join('\n')).digest('hex');
+const h={'Cf-Access-Jwt-Assertion':'dummy-for-local-test','X-AJN-Time':now,'X-AJN-Nonce':nonce,'X-AJN-Signature':mac};
+const URL='https://diag-prueba-cpu.ajnliq128.com/status';
+test('valid signed dummy request',async()=>{const r=await worker.fetch(new Request(URL,{headers:h}),env);assert.equal(r.status,200);assert.equal((await r.json()).gpu,false);assert.equal(r.headers.get('X-AJN-Diagnostic-Origin'),'cpu-probe-v1');});
+test('no Access assertion denied',async()=>{const {'Cf-Access-Jwt-Assertion':_,...no}=h;assert.equal((await worker.fetch(new Request(URL,{headers:no}),env)).status,401)});
+test('wrong HMAC denied',async()=>assert.equal((await worker.fetch(new Request(URL,{headers:{...h,'X-AJN-Signature':'ff'.repeat(32)}}),env)).status,401));
+test('stale request denied',async()=>assert.equal((await worker.fetch(new Request(URL,{headers:{...h,'X-AJN-Time':'1000000000'}}),env)).status,401));
+test('wrong host and write request denied',async()=>{assert.equal((await worker.fetch(new Request('https://other.example/status',{headers:h}),env)).status,404);assert.equal((await worker.fetch(new Request(URL,{method:'POST',headers:h}),env)).status,404)});
