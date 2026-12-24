@@ -11,12 +11,12 @@ install -d -m 0700 /run/ajn-lease
 python3 - <<'PY'
 import os,pathlib,re,shlex,tempfile,base64,json,time
 p=pathlib.Path('/etc/environment')
-keys={'AJN_LEASE_PASSWORD':'selkies-password','AJN_LEASE_TUNNEL_TOKEN':'tunnel-token','AJN_LEASE_SECONDS':'hard-seconds','AJN_RTC_CONFIG_B64':'rtc-config-b64','AJN_GAME_APP_ID':'steam-app-id'}
+keys={'AJN_LEASE_PASSWORD':'selkies-password','AJN_LEASE_TUNNEL_TOKEN':'tunnel-token','AJN_LEASE_SECONDS':'hard-seconds','AJN_RTC_CONFIG_B64':'rtc-config-b64','AJN_GAME_APP_ID':'steam-app-id','AJN_RX_LIMIT_BYTES':'rx-max','AJN_TX_LIMIT_BYTES':'tx-max'}
 vals={k:os.environ.get(k,'') for k in keys}
 lines=p.read_text().splitlines(keepends=True) if p.exists() else []
 keep=[]
 for line in lines:
-    m=re.match(r'^\s*(?:export\s+)?(AJN_LEASE_PASSWORD|AJN_LEASE_TUNNEL_TOKEN|AJN_LEASE_SECONDS|AJN_RTC_CONFIG_B64|AJN_GAME_APP_ID)\s*=\s*(.*?)\s*$',line)
+    m=re.match(r'^\s*(?:export\s+)?(AJN_LEASE_PASSWORD|AJN_LEASE_TUNNEL_TOKEN|AJN_LEASE_SECONDS|AJN_RTC_CONFIG_B64|AJN_GAME_APP_ID|AJN_RX_LIMIT_BYTES|AJN_TX_LIMIT_BYTES)\s*=\s*(.*?)\s*$',line)
     if not m:
         keep.append(line); continue
     if not vals[m[1]]:
@@ -28,6 +28,9 @@ if not re.fullmatch(r'[0-9]{1,4}',vals['AJN_LEASE_SECONDS']) or not 60<=int(vals
     raise SystemExit('AJN_INVALID_EXPLICIT_HARD_DURATION')
 if not re.fullmatch(r'(?:0|[1-9][0-9]{0,9})',vals['AJN_GAME_APP_ID']) or int(vals['AJN_GAME_APP_ID'])>4294967295:
     raise SystemExit('AJN_GAME_ORDER_REQUIRED')
+for key,minimum,maximum in [('AJN_RX_LIMIT_BYTES',1000000000,150000000000),('AJN_TX_LIMIT_BYTES',1000000000,5000000000)]:
+    if not re.fullmatch(r'[1-9][0-9]{9,11}',vals[key]) or not minimum<=int(vals[key])<=maximum:
+        raise SystemExit('AJN_EXPLICIT_NETWORK_BUDGET_REQUIRED')
 try:
     cfg=json.loads(base64.b64decode(vals['AJN_RTC_CONFIG_B64'],validate=True))
     assert cfg.get('iceTransportPolicy')=='all' and isinstance(cfg.get('iceServers'),list)
@@ -53,15 +56,16 @@ if p.exists() and len(keep)!=len(lines):
     with os.fdopen(fd,'w') as f: f.writelines(keep)
     os.chown(tmp,st.st_uid,st.st_gid); os.chmod(tmp,st.st_mode & 0o777); os.replace(tmp,p)
 PY
-unset AJN_LEASE_PASSWORD AJN_LEASE_TUNNEL_TOKEN AJN_LEASE_SECONDS AJN_RTC_CONFIG_B64 AJN_GAME_APP_ID
+unset AJN_LEASE_PASSWORD AJN_LEASE_TUNNEL_TOKEN AJN_LEASE_SECONDS AJN_RTC_CONFIG_B64 AJN_GAME_APP_ID AJN_RX_LIMIT_BYTES AJN_TX_LIMIT_BYTES
 # Bound guest transfer conservatively before installing packages or launching Steam.
 # Fixed hourly charges are separately bounded by provider-side cleanup.
 (
   counters(){ awk -F'[: ]+' 'NR>2 && $2!="lo"{rx+=$3;tx+=$11} END{printf "%.0f %.0f\n",rx,tx}' /proc/net/dev; }
+  rxmax=$(cat /run/ajn-lease/rx-max); txmax=$(cat /run/ajn-lease/tx-max)
   read -r rx0 tx0 < <(counters)
   while sleep 2; do
     read -r rx tx < <(counters)
-    if (( rx-rx0 > 17000000000 || tx-tx0 > 5000000000 )); then
+    if (( rx < rx0 || tx < tx0 || rx-rx0 >= rxmax || tx-tx0 >= txmax )); then
       echo AJN_GUEST_NETWORK_LIMIT_REACHED >/dev/kmsg || true
       systemctl poweroff --no-wall
       exit
@@ -76,7 +80,7 @@ set -euo pipefail
 [[ $(id -u) != 0 && $(id -un) == ajnplay ]] || exit 1
 [[ -n ${DISPLAY:-} ]] || { echo AJN_STEAM_XWAYLAND_NOT_READY; exit 1; }
 [[ -x /usr/bin/steam ]] || { echo AJN_STEAM_MISSING; exit 1; }
-# Owner must log in using their own account; Steam confirms ownership and installs the demo.
+# Owner must log in using their own account; Steam confirms ownership and installs the current licensed title.
 # AppID comes only from the authorized current rental order.
 appid=$(cat /run/ajn-play/steam-app-id)
 [[ "$appid" =~ ^[1-9][0-9]{0,9}$ ]] && (( appid<=4294967295 )) || exit 1
