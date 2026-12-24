@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {Phase,Fault,eligibleHost,canDeliverLink,canRetry,classifyFault,quarantineMs} from './nayla-rental-health-policy.mjs';
+const now=100000000,history=[{hostId:79466,machineId:39235,at:now-1000,fault:Fault.PROVIDER_GPU},{hostId:123,machineId:456,profileId:'dual',at:now-1000,fault:Fault.STREAM}];
+assert.equal(eligibleHost({hostId:79466,machineId:23865,history,now}),false);
+assert.equal(eligibleHost({hostId:105356,machineId:1,history,now}),true);
+assert.equal(eligibleHost({hostId:79466,machineId:23865,history,now:now+quarantineMs}),true);
+assert.equal(eligibleHost({hostId:123,machineId:456,profileId:'direct',history,now}),true);
+assert.equal(eligibleHost({hostId:123,machineId:456,profileId:'dual',history,now}),false);
+assert.equal(canDeliverLink({phase:Phase.HOST_READY,videoFrames:0,authVerified:true,tunnelConnected:true}),false);
+assert.equal(canDeliverLink({phase:Phase.STREAM_READY,videoFrames:1,authVerified:true,tunnelConnected:true}),true);
+assert.equal(classifyFault({providerStatus:'Error: GPU error, unable to start instance.',phase:Phase.HOST_BOOTING}),Fault.PROVIDER_GPU);
+assert.equal(canRetry({previousClosed:true,remainingUsd:.69,estimatedMaxUsd:.631,authorized:true,attemptsRemaining:1}),true);
+assert.equal(canRetry({previousClosed:false,remainingUsd:.69,estimatedMaxUsd:.631,authorized:true,attemptsRemaining:1}),false);
+assert.equal(canRetry({previousClosed:true,remainingUsd:.69,estimatedMaxUsd:.7,authorized:true,attemptsRemaining:1}),false);
+console.log('11 comprobaciones de selección y disponibilidad aprobadas');
