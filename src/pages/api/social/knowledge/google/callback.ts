@@ -5,6 +5,7 @@ import {
   verifyConnectorState,
 } from '../../../../../lib/social/knowledge/crypto';
 import {
+  canReuseGoogleDriveGrant,
   exchangeGoogleDriveCode,
   getGoogleUserInfo,
   googleDriveScopeMode,
@@ -62,6 +63,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       projectId: state.projectId,
     });
 
+    if (!info.sub) throw new Error('Google no confirmó la identidad de la cuenta.');
+
     let tokenPatch: Record<string, unknown> = {};
     if (token.refresh_token) {
       const encrypted = encryptConnectorSecret(token.refresh_token);
@@ -70,7 +73,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         refresh_token_iv: encrypted.iv,
         refresh_token_tag: encrypted.tag,
       };
-    } else if (!existing?.refresh_token_ciphertext) {
+    } else if (!existing?.refresh_token_ciphertext || !canReuseGoogleDriveGrant(existing.provider_user_id, info.sub)) {
       throw new Error('Google no devolvió permiso persistente. Vuelve a conectar la cuenta.');
     }
 
