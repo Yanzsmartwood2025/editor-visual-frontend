@@ -19,3 +19,9 @@
 8. No prolongar alquileres para programar y probar cambios que se puedan validar localmente; cerrar instancia al final autorizado y dejar documentación sin secretos.
 
 Este informe registra hallazgos y criterios técnicos, no una afirmación de que WebRTC o el mando físico estén ya verificados.
+
+## Actualización: comparación con el concierto
+- El propietario confirmó que ya recibió audio del juego tras ajustar 30 FPS, rango dinámico Small y binaural Off. Persistió retraso; no se confirmó mando físico.
+- Steam y Resident Evil se cerraron y se abrió el concierto original de producción desde Chrome en la misma GPU. Se observaron cambios de cámara, focos, logos e instrumentos; no se inició una emisión externa. El navegador remoto mostró 34% GPU y 675 MiB VRAM, CPU 0% ociosa. Un proceso de actualización del sistema consume ~90% de un núcleo y procesos de escritorio/vista simultáneos compiten por CPU. El propietario confirmó que el concierto también es lento. Esto refuerza que el problema no se limita al motor del juego.
+- Vista de concierto separada visualmente: ocultar .controls, .middle y .portrait solo en modo concierto, conservar botones de pantalla completa y video/audio. Se verificó visualmente y se mantuvo el piloto de juego intacto.
+- La imagen del proveedor contiene /opt/selkies-gstreamer. Verificar versión/procesos/configuración concreta; no asumir que el módulo instalado ya funciona. Referencias oficiales: https://docs.selkies.io/ y https://developers.cloudflare.com/realtime/turn/ . Selkies es autohospedable; el relé TURN de Cloudflare solo cuando se necesita, revisar tarifa/consumo antes de habilitar. Usar credenciales TURN temporales por sesión y autenticar señalización; no exponer escritorios ni introducir credenciales en frontend. En la siguiente prueba, aprovechar este motor en vez de desarrollar una emisión HTTP improvisada. No afirmar compatibilidad del modelo instalado con el upstream actual hasta verificarla.
