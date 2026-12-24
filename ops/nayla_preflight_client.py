@@ -3,6 +3,9 @@ import json, re, secrets, time, urllib.request, urllib.error
 from urllib.parse import urlsplit
 from nayla_preflight_control import signature
 
+# Accurate application identity for our own authenticated API; never imitate a browser.
+CLIENT_USER_AGENT = 'AJNLIQ128-Nayla-Diagnostic/1.2 (authenticated service client)'
+
 class DiagnosticHTTPError(RuntimeError):
     """Safe classification; never log headers, body, token or signed request."""
     def __init__(self, status, ray=None, origin_marker=False):
@@ -24,7 +27,7 @@ def request(base,lease,key,client_id,client_secret,path,payload=None,timeout=10)
     body=b'' if payload is None else json.dumps(payload,separators=(',',':'),allow_nan=False).encode()
     at=int(time.time()); nonce=secrets.token_urlsafe(24)
     headers={'X-AJN-Time':str(at),'X-AJN-Nonce':nonce,'X-AJN-Signature':signature(key,method,path,at,nonce,body),
-             'CF-Access-Client-Id':client_id,'CF-Access-Client-Secret':client_secret,'Content-Type':'application/json'}
+             'CF-Access-Client-Id':client_id,'CF-Access-Client-Secret':client_secret,'Content-Type':'application/json','User-Agent':CLIENT_USER_AGENT}
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs): return None
     req=urllib.request.Request('https://diag-piloto.ajnliq128.com'+path,headers=headers,method=method,data=body if payload is not None else None)
