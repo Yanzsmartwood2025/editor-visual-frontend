@@ -55,10 +55,10 @@ set -euo pipefail
 # Run ONLY as the isolated ajnplay user. No Steam credentials are embedded.
 [[ $(id -u) != 0 && $(id -un) == ajnplay ]] || exit 1
 [[ -n ${DISPLAY:-} ]] || { echo AJN_STEAM_XWAYLAND_NOT_READY; exit 1; }
-[[ -x /usr/games/steam ]] || { echo AJN_STEAM_MISSING; exit 1; }
+[[ -x /usr/bin/steam ]] || { echo AJN_STEAM_MISSING; exit 1; }
 # Owner must log in using their own account; Steam confirms ownership and installs the demo.
 # Go directly to official Resident Evil 2 R.P.D. Demo AppID 1168280.
-exec /usr/games/steam -bigpicture steam://install/1168280
+exec /usr/bin/steam -bigpicture steam://install/1168280
 AJN_STEAM_SH
 chmod 0755 /opt/ajn/selkies/nayla-re2-session
 cat > /opt/ajn/selkies/nayla-gamepad-probe.py <<'AJN_PROBE_PY'
@@ -228,17 +228,24 @@ if ! command -v cloudflared >/dev/null; then
   printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ajn-cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' > /etc/apt/sources.list.d/ajn-cloudflared.list
 fi
 dpkg --add-architecture i386
-# Ubuntu signed archive only; no unofficial game downloads.
-if ! apt-cache policy steam-installer | grep -q 'Candidate: [0-9]'; then
-  command -v add-apt-repository >/dev/null || { echo AJN_MULTIVERSE_UNAVAILABLE; exit 1; }
-  add-apt-repository -y -n multiverse
-fi
+# Valve's official signed repository, not Ubuntu's optional multiverse installer.
+install -d -m 0755 /usr/share/keyrings
+keytmp=$(mktemp /tmp/ajn-valve-key.XXXXXX)
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 https://repo.steampowered.com/steam/archive/stable/steam.gpg -o "$keytmp"
+printf '%s  %s\n' '98e9fc5b108bba854f03021a8ac38a5cbb01c32cb723c37433967c0d5d3db763' "$keytmp" | sha256sum --check --status
+install -m 0644 "$keytmp" /usr/share/keyrings/ajn-steam.gpg
+rm -f "$keytmp"
+printf '%s\n' 'deb [arch=amd64,i386 signed-by=/usr/share/keyrings/ajn-steam.gpg] https://repo.steampowered.com/steam/ stable steam' > /etc/apt/sources.list.d/ajn-valve-steam.list
 apt-get -o Acquire::Retries=1 update -qq
 apt-get -y --no-install-recommends -o Acquire::Retries=1 install python3-pygame cloudflared
-# Confirm native package availability before activating the paid streaming service.
-apt-cache policy steam-installer | grep -q 'Candidate: [0-9]' || { echo AJN_STEAM_PACKAGE_UNAVAILABLE; exit 1; }
-apt-get -y -o Acquire::Retries=1 install steam-installer xwayland libvulkan1 libvulkan1:i386
-command -v /usr/games/steam >/dev/null || { echo AJN_STEAM_MISSING; exit 1; }
+# Pinned launcher and required signed 32/64-bit packages. Simulate dependency
+# resolution BEFORE changing packages to catch impossible combinations.
+steamver=1:1.0.0.87
+steamargs=("steam-launcher=$steamver" "steam-libs-amd64=$steamver" "steam-libs-i386:i386=$steamver" xwayland libvulkan1 libvulkan1:i386 libgl1-mesa-dri:amd64 libgl1-mesa-dri:i386)
+apt-cache show "steam-launcher=$steamver" | grep -Fxq 'SHA256: 765aba9a0ed339a50226ceb614fcc9879a991ba184098bc8de920efb12c714a4' || { echo AJN_VALVE_PIN_NOT_AVAILABLE; exit 1; }
+apt-get -s install "${steamargs[@]}" >/tmp/ajn-steam-dependency-preflight.log || { echo AJN_VALVE_DEPENDENCY_PREFLIGHT_FAILED; exit 1; }
+apt-get -y -o Acquire::Retries=1 install "${steamargs[@]}"
+[[ -x /usr/bin/steam ]] || { echo AJN_VALVE_LAUNCHER_MISSING; exit 1; }
 # Validate NVIDIA driver and offer matching 32-bit graphics userspace only when
 # Ubuntu's signed package repository has precisely the installed amd64 version.
 major=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n1 | cut -d. -f1)
