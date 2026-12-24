@@ -64,5 +64,5 @@ export function buildQuotedGameGuest(order, prepared, approval, commit, sha){
   if(!['1280x720','1600x720','1920x1080'].includes(viewport))fail('AJN_INVALID_VIEWPORT');
   const guest=buildTouchGuest(order,prepared,q.seconds,commit,sha);
   return {...guest,env:{...guest.env,AJN_RX_LIMIT_BYTES:String(q.rxLimitBytes),
-    AJN_TX_LIMIT_BYTES:String(q.txLimitBytes),AJN_VIEWPORT:viewport}};
+    AJN_TX_LIMIT_BYTES:String(q.txLimitBytes),AJN_VIEWPORT:viewport,AJN_STREAM_DEFAULT:prepared.relay===true?'webrtc':'websockets'}};
 }
