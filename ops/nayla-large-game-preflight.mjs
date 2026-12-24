@@ -12,7 +12,7 @@ export const RE4_PLANNING_PROFILE=Object.freeze({
   gameDownloadEstimateBytes:116*GB,installedEstimateBytes:132*GB,
   bootstrapReserveBytes:10*GB, minDownloadMbps:500,
   maxRxBytes:135*GB,maxTxBytes:5*GB,seconds:3600,
-  width:1280,height:720,fps:30,bitrateMbps:3,rayTracing:false,
+  width:1600,height:720,fps:30,bitrateMbps:3,rayTracing:false,
   status:'planning_only_confirm_steam_install_size_and_quote'
 });
 export function quoteGameMachine(profile, offer, maxTotalUsd){
@@ -60,7 +60,9 @@ export function buildQuotedGameGuest(order, prepared, approval, commit, sha){
   !finite(q.rxReserveGb)||!finite(q.txReserveGb)||q.rxReserveGb<q.rxLimitBytes/GB+1||q.txReserveGb<q.txLimitBytes/GB+1||
   (prepared?.relay===true&&(!finite(q.relayReserveGb)||!finite(prepared.requiredGb)||q.relayReserveGb<prepared.requiredGb)))
     fail('AJN_APPROVED_QUOTE_REQUIRED');
+  const viewport=q.viewport??`${q.profile?.width??1280}x${q.profile?.height??720}`;
+  if(!['1280x720','1600x720','1920x1080'].includes(viewport))fail('AJN_INVALID_VIEWPORT');
   const guest=buildTouchGuest(order,prepared,q.seconds,commit,sha);
   return {...guest,env:{...guest.env,AJN_RX_LIMIT_BYTES:String(q.rxLimitBytes),
-    AJN_TX_LIMIT_BYTES:String(q.txLimitBytes)}};
+    AJN_TX_LIMIT_BYTES:String(q.txLimitBytes),AJN_VIEWPORT:viewport}};
 }
