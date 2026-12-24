@@ -1,0 +1,20 @@
+name: Nayla native CPU smoke
+on:
+  push:
+    branches: [nayla-large-games-staging-20261224]
+    paths: ['.github/workflows/nayla-native-cpu-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - name: Check out exact public staging revision
+        run: |
+          git init
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: Build and smoke test, no publish
+        working-directory: ops/native-container
+        run: bash smoke.sh
